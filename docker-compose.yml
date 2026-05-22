@@ -1,0 +1,233 @@
+name: equitrack
+
+networks:
+  equitrack-net:
+    driver: bridge
+
+volumes:
+  consul-data:
+  vault-data:
+  postgres-data:
+  mongo-data:
+  redis-data:
+  kafka-data:
+  minio-data:
+  keycloak-data:
+  sonar-pg-data:
+  sonar-data:
+  sonar-logs:
+  sonar-extensions:
+
+# NOTE: host ports are shifted (+10000 / alternate) to avoid clashing with the
+# user's existing local-* stack on this machine. In-container ports stay default,
+# so service-to-service traffic inside the compose network is unchanged.
+
+services:
+  consul:
+    image: hashicorp/consul:latest
+    container_name: equitrack-consul
+    command: agent -dev -client=0.0.0.0 -ui
+    ports:
+      - "18500:8500"
+      - "18600:8600/udp"
+    volumes:
+      - consul-data:/consul/data
+    networks: [equitrack-net]
+    healthcheck:
+      test: ["CMD", "consul", "members"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  vault:
+    image: hashicorp/vault:latest
+    container_name: equitrack-vault
+    cap_add: [IPC_LOCK]
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_TOKEN:-root}
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://0.0.0.0:8200
+      SKIP_SETCAP: "true"
+    ports:
+      - "18200:8200"
+    volumes:
+      - vault-data:/vault/file
+    networks: [equitrack-net]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8200/v1/sys/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:17
+    container_name: equitrack-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-equitrack}
+      POSTGRES_USER: ${POSTGRES_USER:-equitrack}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-equitrack}
+    ports:
+      - "15432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./technical-docs/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    networks: [equitrack-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-equitrack}"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  mongo:
+    image: mongo:8
+    container_name: equitrack-mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-equitrack}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-equitrack}
+      MONGO_INITDB_DATABASE: ${MONGO_DB:-equitrack_audit}
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongo-data:/data/db
+    networks: [equitrack-net]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: equitrack-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "16379:6379"
+    volumes:
+      - redis-data:/data
+    networks: [equitrack-net]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: equitrack-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: controller,broker
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
+    ports:
+      - "19092:9092"
+      - "29093:29092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks: [equitrack-net]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  sonar-postgres:
+    image: postgres:17
+    container_name: equitrack-sonar-postgres
+    environment:
+      POSTGRES_DB: sonar
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: sonar
+    volumes:
+      - sonar-pg-data:/var/lib/postgresql/data
+    networks: [equitrack-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  sonarqube:
+    image: sonarqube:community
+    container_name: equitrack-sonarqube
+    depends_on:
+      sonar-postgres:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonar-postgres:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonar
+    ports:
+      - "19000:9000"
+    volumes:
+      - sonar-data:/opt/sonarqube/data
+      - sonar-logs:/opt/sonarqube/logs
+      - sonar-extensions:/opt/sonarqube/extensions
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    networks: [equitrack-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9000/api/system/status | grep -q '\"status\":\"UP\"' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+
+  minio:
+    image: minio/minio:latest
+    container_name: equitrack-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-equitrack}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-equitrack-dev-secret}
+    ports:
+      - "19010:9000"
+      - "19011:9001"
+    volumes:
+      - minio-data:/data
+    networks: [equitrack-net]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: equitrack-keycloak
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HTTP_RELATIVE_PATH: /auth
+    ports:
+      - "18180:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+    networks: [equitrack-net]
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /auth/realms/master HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200' <&3"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: equitrack-kafka-ui
+    depends_on: [kafka]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: equitrack
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports:
+      - "18090:8080"
+    networks: [equitrack-net]

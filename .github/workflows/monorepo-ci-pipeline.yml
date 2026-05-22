@@ -1,0 +1,172 @@
+name: EquiTrack CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      gateway:      ${{ steps.filter.outputs.gateway }}
+      auth:         ${{ steps.filter.outputs.auth }}
+      core:         ${{ steps.filter.outputs.core }}
+      depreciation: ${{ steps.filter.outputs.depreciation }}
+      audit:        ${{ steps.filter.outputs.audit }}
+      organization: ${{ steps.filter.outputs.organization }}
+      shared:       ${{ steps.filter.outputs.shared }}
+      ui:           ${{ steps.filter.outputs.ui }}
+      compose:      ${{ steps.filter.outputs.compose }}
+      root:         ${{ steps.filter.outputs.root }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            gateway:      ['gateway-service/**']
+            auth:         ['auth-service/**']
+            core:         ['asset-core-service/**']
+            depreciation: ['depreciation-engine/**']
+            audit:        ['asset-audit-service/**']
+            organization: ['organization-service/**']
+            shared:       ['shared-domain/**']
+            ui:           ['asset-management-ui/**']
+            compose:      ['docker-compose.yml']
+            root:         ['pom.xml', '.github/workflows/**']
+
+  backend:
+    name: Backend — ${{ matrix.module }}
+    needs: changes
+    runs-on: ubuntu-latest
+    if: |
+      needs.changes.outputs.root == 'true' ||
+      needs.changes.outputs.gateway == 'true' ||
+      needs.changes.outputs.auth == 'true' ||
+      needs.changes.outputs.core == 'true' ||
+      needs.changes.outputs.depreciation == 'true' ||
+      needs.changes.outputs.audit == 'true' ||
+      needs.changes.outputs.organization == 'true' ||
+      needs.changes.outputs.shared == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - gateway-service
+          - auth-service
+          - asset-core-service
+          - depreciation-engine
+          - asset-audit-service
+          - organization-service
+          - shared-domain
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build & test
+        run: mvn -B -ntp -pl ${{ matrix.module }} -am verify
+      - name: No-zero-tests gate
+        # Every module must execute at least one test. Library-only modules
+        # (e.g. shared-domain) are exempt via the SKIP_TEST_GATE_MODULES list.
+        run: |
+          MODULE="${{ matrix.module }}"
+          SKIP="shared-domain"
+          if echo "$SKIP" | tr ' ' '\n' | grep -qx "$MODULE"; then
+            echo "Skipping no-zero-tests gate for library module $MODULE"
+            exit 0
+          fi
+          REPORTS="$MODULE/target/surefire-reports"
+          if [ ! -d "$REPORTS" ] || [ -z "$(ls -1 "$REPORTS"/TEST-*.xml 2>/dev/null)" ]; then
+            echo "::error::Module $MODULE produced no Surefire test reports. Add at least one test (Sprint 0 rule)."
+            exit 1
+          fi
+          echo "Found $(ls -1 "$REPORTS"/TEST-*.xml | wc -l) test report(s) for $MODULE"
+
+  ui:
+    name: Angular UI
+    needs: changes
+    runs-on: ubuntu-latest
+    if: needs.changes.outputs.ui == 'true' || needs.changes.outputs.root == 'true'
+    defaults:
+      run:
+        working-directory: asset-management-ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: asset-management-ui/package-lock.json
+      - run: npm ci
+      - run: npm run build -- --configuration production
+
+  compose:
+    name: Validate docker-compose
+    needs: changes
+    runs-on: ubuntu-latest
+    if: needs.changes.outputs.compose == 'true' || needs.changes.outputs.root == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config -q
+
+  sonar-backend:
+    name: SonarQube — backend
+    needs: backend
+    runs-on: ubuntu-latest
+    if: ${{ vars.SONAR_HOST_URL != '' }}
+    env:
+      SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Cache Sonar packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+      - name: Build, test & Sonar scan
+        run: >
+          mvn -B -ntp verify
+          org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+          -Dsonar.host.url=$SONAR_HOST_URL
+          -Dsonar.token=$SONAR_TOKEN
+
+  sonar-ui:
+    name: SonarQube — UI
+    needs: ui
+    runs-on: ubuntu-latest
+    if: ${{ vars.SONAR_HOST_URL != '' }}
+    env:
+      SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    defaults:
+      run:
+        working-directory: asset-management-ui
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: asset-management-ui/package-lock.json
+      - run: npm ci
+      - run: npm run test:ci
+      - run: npm run sonar -- -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.token=$SONAR_TOKEN
