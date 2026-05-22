@@ -1,0 +1,22 @@
+openapi: 3.1.0
+info:
+  title: auth-service
+  version: 0.1.0
+  description: |
+    Identity, RBAC grant management, and JWT issuance for EquiTrack.
+    JWTs embed tenant_id and scope_roots[] (ADR-014).
+servers:
+  - url: http://localhost:18081
+paths:
+  /actuator/health:
+    get:
+      summary: Liveness/readiness probe
+      responses:
+        '200':
+          description: OK
+# Sprint 1 endpoints (to be added):
+#   POST /token            — exchange Keycloak code → EquiTrack JWT (scopes resolved)
+#   GET  /me               — current user + effective scopes
+#   POST /users            — provision user into tenant
+#   POST /users/{id}/grants — assign role + scope_root
+components: {}

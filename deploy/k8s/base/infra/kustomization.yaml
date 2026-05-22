@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - consul.yaml
+  - vault.yaml
+  - postgres.yaml
+  - mongo.yaml
+  - redis.yaml
+  - kafka.yaml
+  - minio.yaml
+
+configMapGenerator:
+  - name: postgres-config
+    literals:
+      - db=equitrack
+  - name: mongo-config
+    literals:
+      - db=equitrack_audit
+  - name: postgres-init-sql
+    files:
+      - 01-schema.sql=schema.sql
+
+generatorOptions:
+  disableNameSuffixHash: true

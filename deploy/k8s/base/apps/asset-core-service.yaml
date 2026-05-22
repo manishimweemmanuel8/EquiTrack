@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: asset-core-service
+spec:
+  selector: { app: asset-core-service }
+  ports:
+    - { port: 8080, targetPort: 8080 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: asset-core-service
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: asset-core-service } }
+  template:
+    metadata: { labels: { app: asset-core-service } }
+    spec:
+      containers:
+        - name: app
+          image: equitrack/asset-core-service:latest
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: equitrack-common-config }
+          env:
+            - { name: SERVER_PORT, value: "8080" }
+            - { name: SPRING_APPLICATION_NAME, value: asset-core-service }
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests: { cpu: "100m", memory: "512Mi" }
+            limits:   { cpu: "1",    memory: "1Gi" }

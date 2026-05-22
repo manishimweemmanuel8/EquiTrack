@@ -1,0 +1,25 @@
+openapi: 3.1.0
+info:
+  title: organization-service
+  version: 0.1.0
+  description: |
+    Tenant, hierarchy (ltree), and RBAC scope authority.
+    Endpoints below are placeholders for Sprint 1 implementation; springdoc-generated
+    /v3/api-docs will be diffed against this file in CI once endpoints are wired.
+servers:
+  - url: http://localhost:18085
+paths:
+  /actuator/health:
+    get:
+      summary: Liveness/readiness probe
+      responses:
+        '200':
+          description: OK
+# Sprint 1 endpoints (to be added):
+#   POST   /tenants                 — bootstrap a tenant
+#   GET    /tenants/{id}
+#   POST   /tenants/{id}/tiers      — configure tier definitions (ADR-019)
+#   POST   /org-nodes               — create node under parent
+#   PATCH  /org-nodes/{id}/move     — re-parent (rewrites ltree subtree, ADR-012)
+#   GET    /org-nodes?root={path}   — subtree query (uses ltree <@ operator)
+components: {}

@@ -1,0 +1,34 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: equitrack
+
+resources:
+  - ../../base
+  - sonarqube.yaml
+  - vault-seed-job.yaml
+
+# Override the gateway and UI Services to NodePort for Kind/Minikube access.
+patches:
+  - path: gateway-nodeport.yaml
+    target: { kind: Service, name: gateway-service }
+  - path: ui-nodeport.yaml
+    target: { kind: Service, name: asset-management-ui }
+  - path: image-pull-policy.yaml
+    target:
+      kind: Deployment
+      name: (auth-service|gateway-service|asset-core-service|asset-audit-service|depreciation-engine|asset-management-ui)
+
+# Dev creds (plaintext is fine — dev only).
+secretGenerator:
+  - name: postgres-credentials
+    literals:
+      - username=equitrack
+      - password=equitrack
+  - name: mongo-credentials
+    literals:
+      - username=equitrack
+      - password=equitrack
+
+generatorOptions:
+  disableNameSuffixHash: true

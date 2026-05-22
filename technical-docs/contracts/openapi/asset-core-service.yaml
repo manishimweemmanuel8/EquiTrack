@@ -1,0 +1,11 @@
+openapi: 3.1.0
+info:
+  title: asset-core-service
+  version: 0.1.0
+  description: Asset lifecycle, templates (JSONB), and custody. Endpoints land in Sprint 2+.
+servers:
+  - url: http://localhost:18082
+paths:
+  /actuator/health:
+    get: { responses: { '200': { description: OK } } }
+components: {}

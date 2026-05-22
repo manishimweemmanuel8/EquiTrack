@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: asset-management-ui
+spec:
+  selector: { app: asset-management-ui }
+  ports:
+    - { port: 80, targetPort: 80 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: asset-management-ui
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: asset-management-ui } }
+  template:
+    metadata: { labels: { app: asset-management-ui } }
+    spec:
+      containers:
+        - name: app
+          image: equitrack/asset-management-ui:latest
+          ports: [{ containerPort: 80 }]
+          readinessProbe:
+            httpGet: { path: /, port: 80 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: { cpu: "50m", memory: "64Mi" }
+            limits:   { cpu: "200m", memory: "128Mi" }

@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: equitrack
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [equitrack.example.com]
+      secretName: equitrack-tls
+  rules:
+    - host: equitrack.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: { service: { name: gateway-service, port: { number: 8080 } } }
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: asset-management-ui, port: { number: 80 } } }

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://equitrack.rw/contracts/events/asset.lifecycle.events/v1.json",
+  "title": "AssetLifecycleEvent",
+  "type": "object",
+  "required": ["event_id", "tenant_id", "asset_id", "event_type", "occurred_at", "actor_id"],
+  "properties": {
+    "event_id":    { "type": "string", "format": "uuid" },
+    "tenant_id":   { "type": "string", "format": "uuid" },
+    "asset_id":    { "type": "string", "format": "uuid" },
+    "event_type":  { "enum": ["DRAFTED", "REGISTERED", "IN_SERVICE", "TRANSFERRED", "DISPOSED", "WRITTEN_OFF"] },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "actor_id":    { "type": "string", "format": "uuid" },
+    "from_state":  { "type": ["string", "null"] },
+    "to_state":    { "type": ["string", "null"] },
+    "payload":     { "type": "object", "additionalProperties": true }
+  },
+  "additionalProperties": false
+}

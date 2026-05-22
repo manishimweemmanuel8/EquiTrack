@@ -1,0 +1,11 @@
+openapi: 3.1.0
+info:
+  title: asset-audit-service
+  version: 0.1.0
+  description: Audit ledger query API. Endpoints land in Sprint 3.
+servers:
+  - url: http://localhost:18083
+paths:
+  /actuator/health:
+    get: { responses: { '200': { description: OK } } }
+components: {}

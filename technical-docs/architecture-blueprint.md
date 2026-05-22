@@ -1,0 +1,503 @@
+# EquiTrack — Architecture Blueprint
+
+| Field         | Value                                                                          |
+| ------------- | ------------------------------------------------------------------------------ |
+| Document      | Architecture Blueprint                                                         |
+| Status        | DRAFT                                                                          |
+| Owner         | Platform Architecture                                                          |
+| Last reviewed | 2026-05-21                                                                     |
+| Related docs  | [product-specification.md](product-specification.md), [schema.sql](schema.sql) |
+
+---
+
+## 1. Context & Scope
+
+EquiTrack is a fixed-asset lifecycle and depreciation platform for organisations that must produce an independently auditable trail of every asset event — acquisition, transfer, revaluation, depreciation, and disposal — under accounting and compliance regimes (IFRS / IPSAS / internal audit).
+
+This document defines the **software architecture** of EquiTrack: how the system is decomposed, how components communicate, how data flows, how it is deployed, observed, and operated, and how non-functional properties (security, reliability, scalability, observability) are achieved. Product requirements, accounting policy, and UX specifications are intentionally out of scope and live in [product-specification.md](product-specification.md).
+
+The platform is designed to the same engineering bar used by hyperscale, internet-scale services: full microservices, **Kubernetes-native orchestration**, **dedicated datastore per service** (no shared schemas, no shared clusters), event-driven decoupling, zero-trust security, and first-class observability. Docker Compose remains only as a developer-laptop convenience; the canonical deployment target is **Kubernetes**.
+
+**Audience.** Backend and frontend engineers, SREs, security reviewers, compliance auditors, platform/DevOps engineers, and new contributors onboarding to the platform.
+
+**Conventions.** This document follows the industry-standard engineering design-doc shape (Context → Goals → Non-Goals → Overview → Detailed Design → Cross-cutting concerns → Alternatives Considered → Open Questions) and is reinforced by the well-known Cloud Architecture Framework pillars (Operational Excellence, Security, Reliability, Performance & Cost, Sustainability) and SRE practice (explicit SLIs/SLOs, error budgets, graceful degradation, blameless postmortems). Component diagrams follow the **C4 model** (Level 1 — System Context, Level 2 — Container, Level 3 — Component for selected services).
+
+---
+
+## 2. Goals
+
+| #   | Goal                                                                                              | Measurable signal                                                                                            |
+| --- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| G1  | Every asset state change is independently auditable, immutable, and reproducible.                 | 100 % of lifecycle mutations emit a Kafka event captured by `asset-audit-service`.                           |
+| G2  | Each microservice owns a **dedicated, independent database** (no shared schemas or instances).    | One physical DB cluster (or logical equivalent in managed services) per service; no cross-service DB access. |
+| G3  | Synchronous read APIs at the edge stay responsive under realistic load.                           | Edge p95 ≤ 300 ms, p99 ≤ 800 ms for read endpoints.                                                          |
+| G4  | The system degrades gracefully when any downstream dependency is unavailable.                     | All Feign calls protected by a circuit breaker with a documented fallback; all consumers have a DLQ.         |
+| G5  | Secrets never live on disk in plaintext outside developer machines.                               | All non-local environments source credentials from Vault via short-lived dynamic credentials.                |
+| G6  | The platform is **Kubernetes-native** and reproducible across environments through GitOps.        | Cluster + workload state is fully declarative; `kubectl apply` (via Argo CD) is the only deployment path.    |
+| G7  | The platform scales horizontally without architectural change up to hyperscale ranges.            | No singletons on the write path; every service is stateless; data tier is partition-capable.                 |
+| G8  | Centralised, queryable observability covers logs, metrics, and traces across every service.       | 100 % of requests carry a W3C trace context; logs, metrics, traces correlate by `trace_id`.                  |
+| G9  | Multi-tenant hierarchical isolation with per-tenant configurable organisational structure.        | Every row carries `tenant_id`; tier depth and names are tenant-owned configuration, not platform code. See [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md). |
+
+## 3. Non-Goals
+
+- ~~Multi-tenancy in v1~~ — **now a v2 goal (G9)**, specified in [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md).
+- Real-time streaming analytics or BI; reporting is batch-oriented.
+- Native mobile clients in v2 (Angular web only) — *but* the offline sync API contract that any future mobile client must use is fixed in [hierarchy-and-multitenancy.md §8](hierarchy-and-multitenancy.md).
+- Self-service customer onboarding (admin-provisioned).
+- Edge compute / on-premise air-gapped deployment in v1.
+
+## 4. Status Legend
+
+Every integration in this document carries one of three tags so readers can distinguish current reality from intended design:
+
+- `IMPLEMENTED` — code exists and is exercised at runtime.
+- `SCAFFOLDED` — dependency / configuration is wired, no business logic yet.
+- `PLANNED`   — intended design, not yet present in the repository.
+
+---
+
+## 5. Overview
+
+EquiTrack is a Spring Cloud microservice mesh fronted by an Angular SPA served from a CDN. A managed Layer-7 load balancer terminates TLS at the edge and forwards to an **Istio ingress gateway** running on Kubernetes, which routes to a Spring Cloud Gateway. The gateway fans out to independent backend microservices, each owning a **dedicated database cluster** and communicating synchronously through OpenFeign (guarded by Resilience4j and Istio mTLS) and asynchronously through **Apache Kafka** as the durable event backbone.
+
+Operations are GitOps-driven (Argo CD), secrets flow from HashiCorp **Vault** via short-lived dynamic credentials, and observability is provided as a first-class platform capability (OpenTelemetry → Prometheus / Loki / Tempo, surfaced through Grafana) covering **every** request, log line, and span.
+
+### 5.1 C4 Level 1 — System Context
+
+```mermaid
+flowchart LR
+  admin([Admin])
+  auditor([Auditor])
+  custodian([Custodian])
+  operator([SRE / Platform Engineer])
+
+  cdn[(CDN / Edge cache)]
+  waf[(WAF + L7 Load Balancer<br/>TLS 1.3 termination)]
+
+  subgraph equitrack[EquiTrack Platform - Kubernetes]
+    sys[[EquiTrack<br/>Asset Lifecycle System]]
+  end
+
+  vault[(HashiCorp Vault<br/>dynamic secrets)]
+  kafka[(Apache Kafka<br/>event backbone + tiered storage)]
+  minio[(MinIO<br/>S3-compatible object store)]
+  obs[(Observability Stack<br/>Prometheus / Loki / Tempo / Grafana)]
+  idp[(External IdP / SSO — OIDC)]
+
+  admin     -->|HTTPS| cdn
+  auditor   -->|HTTPS| cdn
+  custodian -->|HTTPS| cdn
+  cdn       --> waf
+  waf       --> sys
+  operator  -->|kubectl / Argo CD UI| sys
+
+  sys <-.-> vault
+  sys <-.-> kafka
+  sys <-.-> minio
+  sys -.->  obs
+  sys <-.-> idp
+```
+
+---
+
+## 6. Detailed Design
+
+### 6.1 C4 Level 2 — Container View (Kubernetes-native)
+
+Each microservice is deployed as an independent Kubernetes **Deployment** (or **StatefulSet** where it owns local state), behind a **Service** of type `ClusterIP`, exposed externally only via the Istio ingress gateway. Each service has its **own dedicated database cluster** (logically and physically), provisioned and managed by a Kubernetes operator (CloudNativePG for Postgres, MongoDB Community Operator, Redis Operator) or by a managed cloud equivalent.
+
+```mermaid
+flowchart TD
+  ui[asset-management-ui<br/>Angular 17 SPA<br/>served from CDN]
+
+  subgraph k8s[Kubernetes Cluster - multi-AZ]
+    subgraph mesh[Istio Service Mesh - mTLS east-west]
+      subgraph edge[Edge namespace]
+        ingress[Istio Ingress Gateway]
+        gw[gateway-service<br/>Spring Cloud Gateway]
+      end
+
+      subgraph svc[Backend services - Spring Boot 3.5 / Java 21]
+        auth[auth-service]
+        org[organization-service]
+        core[asset-core-service]
+        dep[depreciation-engine]
+        audit[asset-audit-service]
+      end
+
+      subgraph data[Dedicated datastores - one per service]
+        pgAuth[(Postgres cluster<br/>auth-db)]
+        pgOrg[(Postgres cluster<br/>organization-db<br/>+ ltree + PostGIS)]
+        pgCore[(Postgres cluster<br/>asset-core-db<br/>+ PostGIS)]
+        pgDep[(Postgres cluster<br/>depreciation-db)]
+        mongoAudit[(MongoDB replica set<br/>audit-db)]
+        redisCore[(Redis cluster<br/>core-cache)]
+        redisDep[(Redis cluster<br/>dep-cache)]
+      end
+
+      subgraph platform[Platform services]
+        kafka[(Kafka - KRaft, 3-broker, tiered storage)]
+        schemareg[Schema Registry<br/>Apicurio / Confluent]
+        vault[(Vault HA<br/>KV v2 + dynamic DB creds)]
+        minio[(MinIO<br/>distributed EC:4<br/>bucket-per-service)]
+        argocd[Argo CD<br/>GitOps controller]
+        otel[OpenTelemetry Collector]
+        prom[Prometheus + Thanos]
+        loki[Loki]
+        tempo[Tempo]
+        grafana[Grafana]
+      end
+    end
+  end
+
+  ui -->|HTTPS| ingress
+  ingress --> gw
+  gw --> auth
+  gw --> org
+  gw --> core
+  gw --> dep
+  gw --> audit
+
+  dep ==>|Feign + Resilience4j<br/>mTLS via Istio| core
+  core ==>|Feign - JWT verify| auth
+  core ==>|Feign - template + scope lookup| org
+  auth ==>|Feign - scope subtree at token issuance| org
+
+  auth  --- pgAuth
+  org   --- pgOrg
+  core  --- pgCore
+  dep   --- pgDep
+  audit --- mongoAudit
+  core  --- redisCore
+  dep   --- redisDep
+
+  core  -. publishes .-> kafka
+  dep   -. publishes .-> kafka
+  auth  -. publishes .-> kafka
+  org   -. publishes .-> kafka
+  audit -. consumes .-> kafka
+  kafka --- schemareg
+
+  auth  -.-> vault
+  org   -.-> vault
+  core  -.-> vault
+  dep   -.-> vault
+  audit -.-> vault
+
+  core  -. pre-signed S3 PUT/GET .-> minio
+  audit -. Merkle anchors .-> minio
+  org   -. template attachments .-> minio
+  kafka -. tiered cold segments .-> minio
+  otel  -. cold log/trace archive .-> minio
+
+  auth  -. OTLP .-> otel
+  core  -. OTLP .-> otel
+  dep   -. OTLP .-> otel
+  audit -. OTLP .-> otel
+  gw    -. OTLP .-> otel
+  otel  --> prom
+  otel  --> loki
+  otel  --> tempo
+  prom  --> grafana
+  loki  --> grafana
+  tempo --> grafana
+```
+
+### 6.2 Service Catalogue
+
+Each service has the following guaranteed properties: stateless application tier, dedicated database, Helm chart in [`/deploy/charts/<service>`](../deploy/charts/) (`PLANNED`), Horizontal Pod Autoscaler on CPU + custom metrics, PodDisruptionBudget, NetworkPolicy restricting ingress to the mesh, and OpenTelemetry SDK with W3C `traceparent` propagation.
+
+#### 6.2.1 `gateway-service` — Edge
+
+- **Responsibility.** Single entry point downstream of the Istio ingress; routing, JWT validation at edge (`PLANNED`), per-route rate limiting via Redis (`PLANNED`), request signing (`PLANNED`).
+- **Tech.** Spring Cloud Gateway on WebFlux; service discovery via Kubernetes DNS + Istio (`IMPLEMENTED` discovery scaffolding; Consul retained only for KV config until ConfigMap/Vault fully replaces it — `PLANNED`).
+- **Data.** None.
+
+#### 6.2.2 `auth-service` — Identity & Access
+
+- **Responsibility.** User identity, credential verification, OIDC federation with external IdP (`PLANNED`), JWT issuance, role assignment (`ADMIN`, `AUDITOR`, `CUSTODIAN`).
+- **Data.** Dedicated Postgres cluster `auth-db` (3 nodes, sync replication, automated failover via CloudNativePG).
+- **Async deps.** Produces `auth.user.events` — `PLANNED`.
+
+#### 6.2.3 `asset-core-service` — Asset Lifecycle
+
+- **Responsibility.** System-of-record for assets: registration, transfer, revaluation, disposal, custody.
+- **Data.** Dedicated Postgres cluster `asset-core-db` (3 nodes, partition-ready by `tenant_id` / `asset_class` for future sharding); dedicated Redis cluster `core-cache` for hot reference data.
+- **Sync deps.** Calls `auth-service` for token verification; called by `depreciation-engine` for current book values.
+- **Async deps.** Produces `asset.lifecycle.events` using the **transactional outbox pattern** with Debezium CDC tailing the outbox table (`PLANNED`); current code uses a direct Kafka producer (`SCAFFOLDED`).
+
+#### 6.2.4 `depreciation-engine` — Valuation
+
+- **Responsibility.** Periodic and on-demand depreciation runs across asset classes and policy tables; horizontally parallelisable per asset class.
+- **Data.** Dedicated Postgres cluster `depreciation-db` for run history and intermediate state; dedicated Redis cluster `dep-cache` for policy tables.
+- **Sync deps.** Calls `asset-core-service` for book values via OpenFeign — circuit breaker, retry, bulkhead, and time-limiter configured.
+- **Async deps.** Produces `asset.depreciation.events` after each batch (`PLANNED`). Batch jobs run as Kubernetes **CronJobs**.
+
+#### 6.2.5 `asset-audit-service` — Compliance Ledger
+
+- **Responsibility.** Immutable, append-only record of every asset, auth, and depreciation event for audit replay; supports time-travel queries.
+- **Data.** Dedicated MongoDB replica set `audit-db` with time-series collections and TTL-less, write-once collections enforced at the application layer; daily Merkle-root anchoring (`PLANNED`).
+- **Async deps.** Consumes all three event topics, consumer group `asset-audit`, with retry topic + DLQ (`<topic>.dlq`).
+- **Sync deps.** Read-only HTTP API for the UI.
+
+#### 6.2.6 `asset-management-ui` — Operator Experience
+
+- Angular 17+ SPA, statically built and served from a CDN (`PLANNED`). Talks only to the edge over HTTPS. Authentication via OIDC PKCE flow + short-lived JWT (`PLANNED`).
+
+#### 6.2.7 `organization-service` — Tenancy & Hierarchy (`PLANNED`)
+
+- **Responsibility.** Tenant registry; per-tenant tier definitions (`org_tier`); the org node tree (`org_node`, adjacency list + ltree materialized path); asset template registry (JSON Schema per tenant); role-scope assignments. Owns everything in [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md) §§2–4.
+- **Data.** Dedicated Postgres cluster `organization-db` (3 nodes, sync replication) with the **ltree** and **PostGIS** extensions enabled. No shared instance with any other service (G2).
+- **Sync deps.** Called by `asset-core-service` for template lookup and scope validation; called by `auth-service` at token issuance to resolve a user's scope subtree roots; called by the UI for org-tree CRUD.
+- **Async deps.** Produces `organization.events` (`TenantCreated`, `OrgTierPublished`, `OrgNodeCreated/Updated/Moved`, `AssetTemplatePublished`); consumed by `asset-audit-service`.
+- **Why a dedicated service (not folded into `auth-service` or `asset-core-service`).** Tenancy + hierarchy is a distinct bounded context with its own lifecycle, consumers, and write cadence (admin-heavy, low TPS) — see ADR-017.
+
+### 6.3 Synchronous Integration — OpenFeign + Resilience4j + mTLS
+
+Synchronous service-to-service calls use **OpenFeign** declarative clients, wrapped in **Resilience4j** decorators (circuit breaker + retry + bulkhead + time-limiter), and transport-secured by **Istio mTLS** with `STRICT` policy at the mesh level. No service is reachable in cleartext, even from inside the cluster.
+
+```mermaid
+sequenceDiagram
+  participant DE as depreciation-engine
+  participant CB as Resilience4j CB
+  participant IS as Istio sidecar (mTLS)
+  participant AC as asset-core-service
+  participant FB as Fallback (cached snapshot)
+
+  DE->>CB: GET /api/v1/assets/{id}/book-value
+  alt circuit CLOSED, dependency healthy
+    CB->>IS: Feign call (HTTP/2)
+    IS->>AC: mTLS forward
+    AC-->>IS: 200 OK { bookValue, asOf }
+    IS-->>CB: 200 OK
+    CB-->>DE: bookValue
+  else circuit OPEN or timeout > 2 s
+    CB->>FB: fallback()
+    FB-->>DE: last-known cached value + stale=true
+  end
+```
+
+**Idempotency.** Write-side Feign calls carry an `Idempotency-Key` header; receivers store keys in Redis with a 24 h TTL.
+
+### 6.4 Asynchronous Integration — Kafka Event Backbone
+
+Cross-context state propagation is asynchronous and event-driven. Producers write a domain event in the same local transaction as the state change via the **transactional outbox** pattern; **Debezium CDC** tails the outbox table and publishes to Kafka, guaranteeing at-least-once delivery without dual-write hazards. Consumers process idempotently using event-id deduplication.
+
+| Topic                       | Producer            | Consumer(s)         | Key          | Payload (schema-registered)                       | Partitions | Retention | Status       |
+| --------------------------- | ------------------- | ------------------- | ------------ | ------------------------------------------------- | ---------- | --------- | ------------ |
+| `asset.lifecycle.events`    | asset-core-service  | asset-audit-service | `assetId`    | `AssetCreated / Updated / Transferred / Disposed` | 24         | 30 d hot + tiered cold | `SCAFFOLDED` |
+| `asset.depreciation.events` | depreciation-engine | asset-audit-service | `runId`      | `DepreciationRunCompleted`                        | 12         | 30 d                   | `PLANNED`    |
+| `auth.user.events`          | auth-service        | asset-audit-service | `userId`     | `UserLoggedIn / RoleChanged`                      | 12         | 30 d                   | `PLANNED`    |
+| `organization.events`       | organization-service| asset-audit-service | `tenantId`   | `TenantCreated / OrgTierPublished / OrgNodeCreated / OrgNodeMoved / AssetTemplatePublished` | 12 | 90 d | `PLANNED` |
+| `<topic>.retry`             | (consumer)          | same consumer       | original key | wrapped + attempt counter                         | matches    | 7 d       | `PLANNED`    |
+| `<topic>.dlq`               | (consumer)          | ops tooling         | original key | original payload + failure metadata               | 6          | 90 d      | `PLANNED`    |
+
+**Ordering.** Per-partition ordering by key (`assetId`, `userId`, `runId`); audit replay is partition-ordered, not globally ordered. **Schema evolution** is governed by an **Avro/JSON-Schema Registry** with backward-compatible defaults. **Tiered storage** (Kafka 3.6+ tiered storage or Confluent equivalent) offloads cold segments to object storage so long retention does not pressure broker disks.
+
+### 6.5 Data Architecture — Database-per-Service
+
+Per goal **G2**, every microservice owns a **dedicated, independent database cluster**. There is no shared physical instance, no shared schema, and no cross-service direct DB access. Inter-service data flow happens only through APIs and Kafka events. Each cluster is provisioned by a Kubernetes operator (or managed cloud equivalent) with automated failover, point-in-time recovery, and encrypted-at-rest storage.
+
+| Service              | Engine        | Cluster name      | Topology                        | Migrations | Status        |
+| -------------------- | ------------- | ----------------- | ------------------------------- | ---------- | ------------- |
+| auth-service         | PostgreSQL 17 | `auth-db`         | 3-node, sync replication        | Flyway     | `PLANNED` (currently shares dev instance — `IMPLEMENTED` at schema level) |
+| organization-service | PostgreSQL 17 + ltree + PostGIS | `organization-db` | 3-node, sync replication | Flyway | `PLANNED` |
+| asset-core-service   | PostgreSQL 17 + PostGIS | `asset-core-db`   | 3-node, partition-ready by tenant/class | Flyway | `PLANNED`     |
+| depreciation-engine  | PostgreSQL 17 | `depreciation-db` | 3-node, sync replication        | Flyway     | `PLANNED`     |
+| asset-audit-service  | MongoDB 8     | `audit-db`        | 3-node replica set, write-once collections | n/a | `SCAFFOLDED` |
+| asset-core-service   | Redis 7       | `core-cache`      | 3-shard, 1-replica cluster      | n/a        | `SCAFFOLDED`  |
+| depreciation-engine  | Redis 7       | `dep-cache`       | 3-shard, 1-replica cluster      | n/a        | `PLANNED`     |
+| platform (shared)    | MinIO         | `equitrack-<service>-<env>` buckets | 4-node distributed, EC:4 erasure coding | n/a | `PLANNED` |
+
+**Backups and PITR.** Continuous WAL archival to object storage; nightly base backup; restore drill quarterly (`PLANNED`).
+**Encryption.** TLS in transit, at-rest encryption on the storage class, application-level field encryption for PII (`PLANNED`).
+
+### 6.6 Caching Strategy
+
+Caches are **per-service** and treated as a latency lever, never as a system of record.
+
+| Domain                     | Owner   | Key pattern                 | TTL   | Eviction |
+| -------------------------- | ------- | --------------------------- | ----- | -------- |
+| Reference / lookup data    | core    | `ref:{table}:{id}`          | 24 h  | LRU      |
+| Asset book-value snapshot  | core    | `asset:{id}:book-value`     | 5 min | LRU      |
+| Idempotency keys           | gateway / core | `idem:{service}:{key}` | 24 h  | TTL      |
+| Depreciation policy tables | dep     | `dep:policy:{class}:{year}` | 12 h  | LRU      |
+| JWT denylist               | auth    | `jwt:deny:{jti}`            | until expiry | TTL |
+
+Writes evict the corresponding key before the database commit returns; readers refill on miss using a singleflight pattern to prevent thundering herds.
+
+### 6.7 Object Storage — MinIO (`PLANNED`)
+
+EquiTrack adopts **MinIO** as the platform-level S3-compatible object store, deployed in 4-node distributed mode with EC:4 erasure coding. It is treated as a shared platform service (like Kafka and Vault), but each microservice owns a **dedicated bucket** — there is no cross-service bucket sharing or shared key prefix.
+
+| Workload                          | Bucket                       | Producer             | Lifecycle / retention                  |
+| --------------------------------- | ---------------------------- | -------------------- | -------------------------------------- |
+| Asset photos & attachments        | `equitrack-assets-<env>`     | asset-core-service   | versioned, 5 y, tier to cold at 90 d   |
+| Audit Merkle-root anchors         | `equitrack-audit-<env>`      | asset-audit-service  | versioned + WORM, 10 y                 |
+| Kafka tiered-storage cold segments| `equitrack-kafka-<env>`      | Kafka brokers        | per-topic retention                    |
+| OTel cold log/trace archive       | `equitrack-otel-<env>`       | OTel collector       | 1 y                                    |
+| Tenant template attachments       | `equitrack-templates-<env>`  | organization-service | versioned, until tenant deletion       |
+
+**Credentials.** Vault issues short-lived S3 access keys per workload via the AWS secrets engine pointed at MinIO's STS endpoint. Workloads authenticate to Vault via Kubernetes ServiceAccount tokens (same pattern as DB creds — §7.1). No long-lived keys on disk.
+
+**Encryption.** SSE-S3 at rest with keys rotated via Vault transit; TLS in transit; NetworkPolicy restricts MinIO ingress to in-mesh workloads.
+
+**Direct-upload flow.** For large binaries (asset photos, scans uploaded from low-bandwidth field devices), services mint **pre-signed PUT URLs** so clients upload bytes directly to MinIO without proxying through the JVM tier. Full sequence and contract live in [hierarchy-and-multitenancy.md §7](hierarchy-and-multitenancy.md).
+
+See ADR-018 for the rationale and rejected alternatives.
+
+---
+
+## 7. Cross-Cutting Concerns
+
+### 7.1 Security & Compliance
+
+- **Edge.** Managed L7 load balancer with TLS 1.3, WAF rules, and DDoS protection (`PLANNED`).
+- **Identity.** OIDC federation with the customer's IdP; `auth-service` issues short-lived JWTs (signing key in Vault, rotated automatically). JWTs validated at the gateway and re-validated per service (defence in depth).
+- **Authorisation.** Role model: `ADMIN`, `AUDITOR`, `CUSTODIAN`. Method-level `@PreAuthorize` (`PLANNED`); coarse RBAC at the gateway.
+- **Secrets.** HashiCorp Vault HA with **KV v2** for static secrets and **dynamic database credentials** (short-lived, per-pod, rotated automatically). Workloads authenticate to Vault via **Kubernetes auth** + ServiceAccount tokens — no static Vault tokens on disk.
+- **Transport.** TLS 1.3 at the edge; **Istio mTLS in `STRICT` mode** for all east-west traffic. NetworkPolicies enforce that only the mesh can reach datastores.
+- **Audit immutability.** Lifecycle events flow through Kafka into MongoDB collections that reject updates and deletes at the application layer; **daily Merkle-root anchoring** (hash of all audit events for the day, signed and exported externally) prevents undetected tampering at the storage layer (`PLANNED`).
+- **Supply chain.** Container images built reproducibly, signed with **Sigstore / cosign**, verified at admission by **Kyverno** or **OPA Gatekeeper** policy (`PLANNED`). SBOMs generated per build.
+- **Threat model (STRIDE highlights).**
+  - *Spoofing* — JWT + Istio mTLS + Vault Kubernetes-auth.
+  - *Tampering* — Merkle-anchored audit, signed images.
+  - *Repudiation* — every mutation produces an immutable Kafka event.
+  - *Information disclosure* — Vault-managed secrets, encrypted-at-rest, PII redactors in structured logs.
+  - *Denial of service* — edge WAF + gateway rate limiting + Resilience4j bulkheads + HPA headroom.
+  - *Elevation of privilege* — per-service role re-validation, least-privilege ServiceAccounts.
+
+### 7.2 Reliability (SRE)
+
+| User journey                          | SLI                          | SLO target         |
+| ------------------------------------- | ---------------------------- | ------------------ |
+| Login                                 | Success rate, latency p95    | 99.95 % / ≤ 400 ms |
+| Asset read                            | Success rate, latency p95    | 99.95 % / ≤ 300 ms |
+| Asset write                           | Success rate, latency p95    | 99.9 % / ≤ 800 ms  |
+| Monthly depreciation batch completion | Batch finishes within window | 99.5 % within 30 min |
+| Audit event ingestion lag             | Consumer lag (records, p95)  | ≤ 5 000 records    |
+| Edge availability                     | 2xx / total                  | 99.99 % monthly    |
+
+Error-budget policy: when monthly burn exceeds 50 % of allocation, all feature work in the offending domain freezes until the budget recovers. Burn-rate alerts wired at 2 %/h (fast) and 5 %/6 h (slow) thresholds.
+
+**Graceful-degradation matrix** (when a dependency is OPEN):
+
+| Caller              | Dependency       | Fallback                                                  |
+| ------------------- | ---------------- | --------------------------------------------------------- |
+| gateway             | any backend      | 503 + `Retry-After`; serve cached read where possible     |
+| asset-core          | auth-service     | reject write, allow cached reads (JWKS cache 10 min)      |
+| depreciation-engine | asset-core       | use last-known cached book value, mark result `stale`     |
+| asset-audit         | kafka (consumer) | pause partition, alert, rewind to last committed offset   |
+| any service         | own database     | shed load, return 503 with backoff; HPA scales replicas   |
+
+**Multi-AZ + DR.** All Kubernetes nodes spread across ≥ 3 AZs; data tier sync-replicated within region. **RTO 30 min, RPO 1 min** for primary stores; **RPO 0** for Kafka (RF ≥ 3, min.insync.replicas ≥ 2). Cross-region async replica and DR runbook (`PLANNED`).
+
+### 7.3 Operational Excellence — Kubernetes-native, GitOps
+
+- **Orchestration.** Kubernetes is the **canonical runtime**. One Deployment (or StatefulSet) per service, with HPA on CPU + custom metrics (Kafka consumer lag via KEDA), VPA for right-sizing recommendations, and Cluster Autoscaler / Karpenter for node-level elasticity.
+- **Packaging.** Helm charts per service under [`/deploy/charts/`](../deploy/charts/) (`PLANNED`), composed by an umbrella chart per environment.
+- **GitOps.** **Argo CD** continuously reconciles cluster state from Git (`PLANNED`). Promotions between `dev → staging → prod` are pull requests against environment overlays (Kustomize).
+- **CI.** GitHub Actions: build → unit + integration tests → container build (BuildKit) → SBOM + cosign sign → push → open Argo CD PR (`PLANNED`).
+- **Resilience primitives.** PodDisruptionBudgets, topology-spread constraints across AZs, readiness + liveness + startup probes per service, graceful shutdown hooks tied to Kafka offset commits.
+- **Local developer loop.** [docker-compose.yml](../docker-compose.yml) remains for fast single-laptop iteration of *application code* only; for full-mesh and operator behaviour, developers run a local Kubernetes (`kind` or `k3d`) with **Tilt** or **Skaffold** to mirror production manifests (`PLANNED`).
+- **Runbooks.** One per service under `technical-docs/runbooks/` (`PLANNED`).
+
+### 7.4 Observability — In-Scope, First-Class, Centralised
+
+Observability is a **product requirement**, not an afterthought. The platform ships with a centralised stack that covers logs, metrics, and traces under a single correlation identifier (`trace_id`), and exposes them through a single pane of glass (Grafana).
+
+**Pipeline.**
+
+```
+Applications  →  OpenTelemetry SDK (auto + manual)
+              ↓ OTLP/gRPC
+       OpenTelemetry Collector (DaemonSet + Gateway)
+              ↓
+   ┌──────────┼──────────────────┬─────────────┐
+   ▼          ▼                  ▼             ▼
+Prometheus  Loki              Tempo         Object storage
+(+ Thanos) (logs)            (traces)       (long-term)
+   │          │                  │
+   └──────────┴────► Grafana ◄───┘
+                       │
+                       ▼
+                  Alertmanager → PagerDuty / Slack
+```
+
+- **Logs.** Structured JSON only; W3C `traceparent` propagated as `trace_id` field; PII redactors at log encoder. Shipped via OTel Collector to **Loki**, indexed by service + level + trace_id labels. Retention: 30 d hot, 1 y cold in object storage.
+- **Metrics.** Spring Boot Actuator + Micrometer exposing Prometheus endpoints; **Prometheus** scrapes via `ServiceMonitor`; **Thanos** provides long-term storage, global query, and downsampling. RED + USE method dashboards per service; Kafka consumer lag, Resilience4j circuit-state, JVM, and DB-pool metrics standard.
+- **Traces.** OpenTelemetry auto-instrumentation across Feign, Kafka producer/consumer, JDBC, Mongo driver, and Istio sidecars; exported via OTLP to **Tempo**; head-based sampling 100 % for errors, 5 % baseline. Trace-to-logs and trace-to-metrics linking in Grafana.
+- **Profiling.** Continuous profiling via **Pyroscope** (`PLANNED`) for CPU/memory hotspots.
+- **Dashboards & alerts.** One Grafana dashboard per SLI; alerts defined as code in the GitOps repo; **SLO + burn-rate** alerts via Sloth/Pyrra (`PLANNED`); paging through Alertmanager → PagerDuty.
+- **Audit logging.** All admin actions and security-sensitive events emit a separate audit log stream into Kafka → `asset-audit-service`, distinct from operational logs.
+
+### 7.5 Performance & Scalability
+
+- **Stateless application tier.** Every service is stateless and horizontally scalable; no in-process queues, no local files on the write path.
+- **Horizontal scaling.** HPA on CPU + custom metrics (RPS, Kafka lag) via KEDA; Cluster Autoscaler / Karpenter scales the node pool.
+- **Database scaling.** Read replicas per cluster; logical sharding keys (`tenant_id`, `asset_class`) defined now to enable later partitioning without schema change.
+- **Kafka.** 24 partitions on the hottest topic (`asset.lifecycle.events`) sized for a forecast 10× current load with linear consumer parallelism headroom. Tiered storage decouples retention from broker disk.
+- **Caching.** Per-service Redis clusters absorb hot reads; CDN absorbs static assets.
+- **Backpressure.** Reactive WebFlux at the gateway; bounded thread pools and bulkheads in synchronous services; Kafka consumer concurrency tuned per topic.
+
+### 7.6 Cost & Sustainability
+
+- **Cost.** Right-size requests/limits using VPA recommendations; spot/preemptible nodes for stateless tier; reserved capacity for the data tier; object-storage tiers for cold logs/traces/Kafka segments.
+- **Sustainability.** Schedule depreciation batches off-peak; default to autoscaling rather than over-provisioning; prefer regions with documented low-carbon energy mix.
+
+---
+
+## 8. Alternatives Considered
+
+| Decision                  | Chosen                              | Alternative                       | Why                                                                         |
+| ------------------------- | ----------------------------------- | --------------------------------- | --------------------------------------------------------------------------- |
+| Orchestration             | Kubernetes (GitOps via Argo CD)     | Docker Compose / Nomad / ECS      | Kubernetes is the de-facto standard for stateless + stateful workloads, has the richest operator ecosystem for the data tier, and supports multi-AZ HA natively. |
+| Integration style         | Hybrid Feign + Kafka                | REST-only                         | Audit must not block user-facing writes; Kafka decouples.                   |
+| Persistence isolation     | **Database per service**            | Shared instance with schemas      | True bounded-context independence, independent scaling and failure domains. |
+| Reliable event publication| Transactional outbox + Debezium CDC | Direct producer in same Tx        | Avoids dual-write hazard; survives broker outages without losing events.    |
+| Secrets                   | Vault + dynamic DB creds via K8s auth | `.env` / static Vault tokens    | Short-lived per-pod credentials, full audit trail.                          |
+| Service-to-service security | Istio mTLS `STRICT`               | Application-level TLS only        | Centralised, policy-driven, transparent to application code.                |
+| Sync resilience library   | Resilience4j                        | Hystrix / Spring Retry alone      | Hystrix is maintenance-mode; Resilience4j is modular and Micrometer-native. |
+| Observability stack       | OpenTelemetry → Prom/Loki/Tempo + Grafana | ELK + Jaeger split, vendor APM | Single OTel pipeline, open standards, no vendor lock-in, label-based queries. |
+| Service discovery + config | Kubernetes DNS + ConfigMap + Vault | Consul / Eureka                   | Native to the target runtime; one fewer component to operate.               |
+| Edge framework            | Spring Cloud Gateway behind Istio ingress | Zuul 1, Nginx + Lua           | Reactive, integrates cleanly with the Spring stack and the mesh.            |
+| Schema governance         | Schema Registry (Apicurio / Confluent) | JSON Schema in repo            | Producer/consumer compatibility enforced at publish time, not at runtime.   |
+
+---
+
+## 9. Open Questions / Roadmap
+
+1. **Schema registry** — Confluent Schema Registry vs. Apicurio (license, OSS posture, Avro vs. JSON-Schema preference).
+2. **Service mesh choice** — Istio (chosen as primary candidate) vs. Linkerd (simpler, lighter); decide based on policy needs and ops capacity.
+3. **API versioning** — URI path (`/api/v1`) vs. header-based; deprecation policy and sunset headers.
+4. **Multi-region** — active-passive (DR only) vs. active-active with conflict-free replicated data; ties to multi-tenancy decision.
+5. ~~**Multi-tenancy**~~ — **resolved for v2** in [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md) §2: row-level isolation with `tenant_id` propagation; namespace/cluster-per-tenant deferred to v3 for regulated deployments.
+6. **Disaster-recovery drills** — cadence, ownership, success criteria; tabletop quarterly, live game-day biannually.
+7. **Continuous profiling** — Pyroscope adoption timeline.
+8. **FinOps** — per-namespace cost attribution (Kubecost / OpenCost) and chargeback model.
+
+---
+
+## 10. Appendix — ADR Seed List
+
+Full ADRs to be written under `technical-docs/adr/` (`PLANNED`). Seeds:
+
+- **ADR-001** Database-per-service: dedicated cluster per microservice.
+- **ADR-002** Apache Kafka as the cross-service integration backbone.
+- **ADR-003** HashiCorp Vault for runtime secrets with Kubernetes-auth and dynamic DB credentials.
+- **ADR-004** Kubernetes + Argo CD GitOps as the canonical deployment model; Docker Compose retained for local-only.
+- **ADR-005** Resilience4j for synchronous resilience patterns.
+- **ADR-006** Transactional outbox + Debezium CDC for reliable Kafka publication.
+- **ADR-007** JWT validation re-performed at every service, not only at the gateway.
+- **ADR-008** Istio service mesh with `STRICT` mTLS for east-west traffic.
+- **ADR-009** OpenTelemetry as the single instrumentation standard for logs, metrics, and traces.
+- **ADR-010** Schema Registry as the source of truth for Kafka event contracts.
+- **ADR-011** Signed, SBOM-attested container images verified at admission.
+- **ADR-012** Adjacency list + ltree materialized path for org hierarchy.
+- **ADR-013** JSONB + per-tenant JSON Schema for dynamic asset attributes.
+- **ADR-014** Cascading RBAC scoped by org subtree.
+- **ADR-015** PostGIS for asset and admin-boundary geospatial queries.
+- **ADR-016** Offline sync via per-device Lamport `op_id` + LWW conflict resolution with audit recovery.
+- **ADR-017** Dedicated `organization-service` (vs. extending `auth-service` or `asset-core-service`).
+- **ADR-018** MinIO as the platform object store (S3-compatible, bucket-per-service, Vault-issued credentials).
+- **ADR-019** Per-tenant variable-depth hierarchy via `org_tier` configuration.

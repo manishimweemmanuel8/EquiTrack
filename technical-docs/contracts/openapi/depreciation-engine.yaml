@@ -1,0 +1,11 @@
+openapi: 3.1.0
+info:
+  title: depreciation-engine
+  version: 0.1.0
+  description: Depreciation runs (4 methods). Endpoints land in Sprint 4+.
+servers:
+  - url: http://localhost:18084
+paths:
+  /actuator/health:
+    get: { responses: { '200': { description: OK } } }
+components: {}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://equitrack.rw/contracts/events/organization.events/v1.json",
+  "title": "OrganizationEvent",
+  "type": "object",
+  "required": ["event_id", "tenant_id", "event_type", "occurred_at"],
+  "properties": {
+    "event_id":    { "type": "string", "format": "uuid" },
+    "tenant_id":   { "type": "string", "format": "uuid" },
+    "event_type":  { "enum": ["TENANT_CREATED", "TIER_CONFIGURED", "NODE_CREATED", "NODE_MOVED", "NODE_RENAMED"] },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "node_id":     { "type": ["string", "null"], "format": "uuid" },
+    "path":        { "type": ["string", "null"] },
+    "payload":     { "type": "object", "additionalProperties": true }
+  },
+  "additionalProperties": false
+}
