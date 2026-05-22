@@ -1,0 +1,6 @@
+projectKey=equitrack-ui
+serverUrl=http://localhost:19000
+serverVersion=26.5.0.122743
+dashboardUrl=http://localhost:19000/dashboard?id=equitrack-ui
+ceTaskId=330054cd-baad-490d-a539-9de97cf98900
+ceTaskUrl=http://localhost:19000/api/ce/task?id=330054cd-baad-490d-a539-9de97cf98900
