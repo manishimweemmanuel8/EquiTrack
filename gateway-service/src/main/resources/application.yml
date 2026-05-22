@@ -1,0 +1,21 @@
+server:
+  port: 18080
+
+spring:
+  cloud:
+    gateway:
+      mvc:
+        routes: []
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,gateway
+  endpoint:
+    health:
+      show-details: when-authorized
