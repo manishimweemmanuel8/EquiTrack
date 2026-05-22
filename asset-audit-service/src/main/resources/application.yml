@@ -1,0 +1,21 @@
+server:
+  port: 18084
+
+spring:
+  data:
+    mongodb:
+      uri: ${MONGO_URI:mongodb://equitrack:equitrack@localhost:27017/equitrack_audit?authSource=admin}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: asset-audit
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: 'rw.equitrack.*'
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
