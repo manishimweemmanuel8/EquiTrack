@@ -1,0 +1,22 @@
+server:
+  port: 18081
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:equitrack}
+    username: ${POSTGRES_USER:equitrack}
+    password: ${POSTGRES_PASSWORD:equitrack}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    schemas: auth
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
