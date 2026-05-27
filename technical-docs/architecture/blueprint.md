@@ -6,7 +6,7 @@
 | Status        | DRAFT                                                                          |
 | Owner         | Platform Architecture                                                          |
 | Last reviewed | 2026-05-21                                                                     |
-| Related docs  | [product-specification.md](product-specification.md), [schema.sql](schema.sql) |
+| Related docs  | [product-specification.md](../product/specification.md), [schema.sql](schema.sql) |
 
 ---
 
@@ -14,9 +14,9 @@
 
 EquiTrack is a fixed-asset lifecycle and depreciation platform for organisations that must produce an independently auditable trail of every asset event — acquisition, transfer, revaluation, depreciation, and disposal — under accounting and compliance regimes (IFRS / IPSAS / internal audit).
 
-This document defines the **software architecture** of EquiTrack: how the system is decomposed, how components communicate, how data flows, how it is deployed, observed, and operated, and how non-functional properties (security, reliability, scalability, observability) are achieved. Product requirements, accounting policy, and UX specifications are intentionally out of scope and live in [product-specification.md](product-specification.md).
+This document defines the **software architecture** of EquiTrack: how the system is decomposed, how components communicate, how data flows, how it is deployed, observed, and operated, and how non-functional properties (security, reliability, scalability, observability) are achieved. Product requirements, accounting policy, and UX specifications are intentionally out of scope and live in [product-specification.md](../product/specification.md).
 
-The platform is designed to the same engineering bar used by hyperscale, internet-scale services: full microservices, **Docker-Compose-native orchestration** (a single declarative [docker-compose.yml](../docker-compose.yml) for infra + apps, promotable to Docker Swarm for multi-host), **dedicated datastore per service** (no shared schemas, no shared clusters), event-driven decoupling, zero-trust security, and first-class observability.
+The platform is designed to the same engineering bar used by hyperscale, internet-scale services: full microservices, **Docker-Compose-native orchestration** (a single declarative [docker-compose.yml](../../docker-compose.yml) for infra + apps, promotable to Docker Swarm for multi-host), **dedicated datastore per service** (no shared schemas, no shared clusters), event-driven decoupling, zero-trust security, and first-class observability.
 
 **Audience.** Backend and frontend engineers, SREs, security reviewers, compliance auditors, platform/DevOps engineers, and new contributors onboarding to the platform.
 
@@ -33,16 +33,16 @@ The platform is designed to the same engineering bar used by hyperscale, interne
 | G3  | Synchronous read APIs at the edge stay responsive under realistic load.                           | Edge p95 ≤ 300 ms, p99 ≤ 800 ms for read endpoints.                                                          |
 | G4  | The system degrades gracefully when any downstream dependency is unavailable.                     | All Feign calls protected by a circuit breaker with a documented fallback; all consumers have a DLQ.         |
 | G5  | Secrets never live on disk in plaintext outside developer machines.                               | All non-local environments source credentials from Vault via short-lived dynamic credentials.                |
-| G6  | The platform is **Docker-Compose-native** and reproducible across environments from a single declarative stack file. | One [docker-compose.yml](../docker-compose.yml) describes infra + apps; `docker compose up -d` is the only deployment path. |
+| G6  | The platform is **Docker-Compose-native** and reproducible across environments from a single declarative stack file. | One [docker-compose.yml](../../docker-compose.yml) describes infra + apps; `docker compose up -d` is the only deployment path. |
 | G7  | The platform scales horizontally without architectural change up to hyperscale ranges.            | No singletons on the write path; every service is stateless; data tier is partition-capable.                 |
 | G8  | Centralised, queryable observability covers logs, metrics, and traces across every service.       | 100 % of requests carry a W3C trace context; logs, metrics, traces correlate by `trace_id`.                  |
-| G9  | Multi-tenant hierarchical isolation with per-tenant configurable organisational structure.        | Every row carries `tenant_id`; tier depth and names are tenant-owned configuration, not platform code. See [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md). |
+| G9  | Multi-tenant hierarchical isolation with per-tenant configurable organisational structure.        | Every row carries `tenant_id`; tier depth and names are tenant-owned configuration, not platform code. See [hierarchy-and-multitenancy.md](multitenancy.md). |
 
 ## 3. Non-Goals
 
-- ~~Multi-tenancy in v1~~ — **now a v2 goal (G9)**, specified in [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md).
+- ~~Multi-tenancy in v1~~ — **now a v2 goal (G9)**, specified in [hierarchy-and-multitenancy.md](multitenancy.md).
 - Real-time streaming analytics or BI; reporting is batch-oriented.
-- Native mobile clients in v2 (Angular web only) — *but* the offline sync API contract that any future mobile client must use is fixed in [hierarchy-and-multitenancy.md §8](hierarchy-and-multitenancy.md).
+- Native mobile clients in v2 (Angular web only) — *but* the offline sync API contract that any future mobile client must use is fixed in [hierarchy-and-multitenancy.md §8](multitenancy.md).
 - Self-service customer onboarding (admin-provisioned).
 - Edge compute / on-premise air-gapped deployment in v1.
 
@@ -58,7 +58,7 @@ Every integration in this document carries one of three tags so readers can dist
 
 ## 5. Overview
 
-EquiTrack is a Spring Cloud microservice stack fronted by an Angular SPA. A reverse proxy / TLS terminator (e.g. nginx, Traefik, or a managed L7 LB in front of the host) routes external traffic into the **Spring Cloud Gateway** container. The gateway fans out to independent backend microservice containers, each owning a **dedicated database container** and communicating synchronously through OpenFeign (guarded by Resilience4j) and asynchronously through **Apache Kafka** as the durable event backbone. All containers run on the same Docker Compose network defined by [docker-compose.yml](../docker-compose.yml).
+EquiTrack is a Spring Cloud microservice stack fronted by an Angular SPA. A reverse proxy / TLS terminator (e.g. nginx, Traefik, or a managed L7 LB in front of the host) routes external traffic into the **Spring Cloud Gateway** container. The gateway fans out to independent backend microservice containers, each owning a **dedicated database container** and communicating synchronously through OpenFeign (guarded by Resilience4j) and asynchronously through **Apache Kafka** as the durable event backbone. All containers run on the same Docker Compose network defined by [docker-compose.yml](../../docker-compose.yml).
 
 Operations are driven from the declarative compose file (`docker compose up -d` / `down`), secrets flow from HashiCorp **Vault** via short-lived dynamic credentials, and observability is provided as a first-class platform capability (OpenTelemetry → Prometheus / Loki / Tempo, surfaced through Grafana) covering **every** request, log line, and span.
 
@@ -104,7 +104,7 @@ flowchart LR
 
 ### 6.1 C4 Level 2 — Container View (Docker-Compose-native)
 
-Each microservice is deployed as an independent container declared in [docker-compose.yml](../docker-compose.yml), reachable to its peers over the compose network by service name. Each service has its **own dedicated database container** (logically and physically) — no cross-service DB access. External traffic enters through `gateway-service` (Spring Cloud Gateway), optionally fronted by a reverse proxy for TLS termination.
+Each microservice is deployed as an independent container declared in [docker-compose.yml](../../docker-compose.yml), reachable to its peers over the compose network by service name. Each service has its **own dedicated database container** (logically and physically) — no cross-service DB access. External traffic enters through `gateway-service` (Spring Cloud Gateway), optionally fronted by a reverse proxy for TLS termination.
 
 ```mermaid
 flowchart TD
@@ -200,7 +200,7 @@ flowchart TD
 
 ### 6.2 Service Catalogue
 
-Each service has the following guaranteed properties: stateless application tier, dedicated database container, declared in [docker-compose.yml](../docker-compose.yml) with explicit `depends_on` and healthchecks, scalable via `docker compose up --scale <service>=N`, isolated on a shared compose network (only `gateway-service` publishes ports to the host), and OpenTelemetry SDK with W3C `traceparent` propagation.
+Each service has the following guaranteed properties: stateless application tier, dedicated database container, declared in [docker-compose.yml](../../docker-compose.yml) with explicit `depends_on` and healthchecks, scalable via `docker compose up --scale <service>=N`, isolated on a shared compose network (only `gateway-service` publishes ports to the host), and OpenTelemetry SDK with W3C `traceparent` propagation.
 
 #### 6.2.1 `gateway-service` — Edge
 
@@ -241,7 +241,7 @@ Each service has the following guaranteed properties: stateless application tier
 
 #### 6.2.7 `organization-service` — Tenancy & Hierarchy (`PLANNED`)
 
-- **Responsibility.** Tenant registry; per-tenant tier definitions (`org_tier`); the org node tree (`org_node`, adjacency list + ltree materialized path); asset template registry (JSON Schema per tenant); role-scope assignments. Owns everything in [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md) §§2–4.
+- **Responsibility.** Tenant registry; per-tenant tier definitions (`org_tier`); the org node tree (`org_node`, adjacency list + ltree materialized path); asset template registry (JSON Schema per tenant); role-scope assignments. Owns everything in [hierarchy-and-multitenancy.md](multitenancy.md) §§2–4.
 - **Data.** Dedicated Postgres cluster `organization-db` (3 nodes, sync replication) with the **ltree** and **PostGIS** extensions enabled. No shared instance with any other service (G2).
 - **Sync deps.** Called by `asset-core-service` for template lookup and scope validation; called by `auth-service` at token issuance to resolve a user's scope subtree roots; called by the UI for org-tree CRUD.
 - **Async deps.** Produces `organization.events` (`TenantCreated`, `OrgTierPublished`, `OrgNodeCreated/Updated/Moved`, `AssetTemplatePublished`); consumed by `asset-audit-service`.
@@ -334,7 +334,7 @@ EquiTrack adopts **MinIO** as the platform-level S3-compatible object store, dep
 
 **Encryption.** SSE-S3 at rest with keys rotated via Vault transit; TLS in transit; MinIO sits on the internal compose network so only stack services can reach it.
 
-**Direct-upload flow.** For large binaries (asset photos, scans uploaded from low-bandwidth field devices), services mint **pre-signed PUT URLs** so clients upload bytes directly to MinIO without proxying through the JVM tier. Full sequence and contract live in [hierarchy-and-multitenancy.md §7](hierarchy-and-multitenancy.md).
+**Direct-upload flow.** For large binaries (asset photos, scans uploaded from low-bandwidth field devices), services mint **pre-signed PUT URLs** so clients upload bytes directly to MinIO without proxying through the JVM tier. Full sequence and contract live in [hierarchy-and-multitenancy.md §7](multitenancy.md).
 
 See ADR-018 for the rationale and rejected alternatives.
 
@@ -386,8 +386,8 @@ Error-budget policy: when monthly burn exceeds 50 % of allocation, all feature w
 
 ### 7.3 Operational Excellence — Docker-Compose-native
 
-- **Orchestration.** Docker Compose is the **canonical runtime**. One container per service declared in [docker-compose.yml](../docker-compose.yml), scaled with `docker compose up --scale <service>=N` on a single host or promoted to **Docker Swarm** for multi-host scheduling (`PLANNED`).
-- **Packaging.** Each service builds a single OCI image via [deploy/docker/](../deploy/docker/); environment differences are absorbed by `.env` files and compose overrides (e.g. `docker-compose.prod.yml`).
+- **Orchestration.** Docker Compose is the **canonical runtime**. One container per service declared in [docker-compose.yml](../../docker-compose.yml), scaled with `docker compose up --scale <service>=N` on a single host or promoted to **Docker Swarm** for multi-host scheduling (`PLANNED`).
+- **Packaging.** Each service builds a single OCI image via [deploy/docker/](../../deploy/docker/); environment differences are absorbed by `.env` files and compose overrides (e.g. `docker-compose.prod.yml`).
 - **Promotion.** Promotion between `dev → staging → prod` is a pull request that updates image tags / `.env` for the target host; deployment is `docker compose pull && docker compose up -d`.
 - **CI.** GitHub Actions: build → unit + integration tests → container build (BuildKit) → push to registry → trigger deploy on the target host (`PLANNED`).
 - **Resilience primitives.** Per-service healthchecks (`healthcheck:` in compose), `depends_on: condition: service_healthy` for startup ordering, `restart: unless-stopped` policies, and graceful shutdown hooks tied to Kafka offset commits.
@@ -462,7 +462,7 @@ Prometheus  Loki              Tempo         Object storage
 2. **Multi-host orchestration** — stay on single-host Docker Compose vs. promote to Docker Swarm vs. revisit Kubernetes; decision driven by load and ops capacity.
 3. **API versioning** — URI path (`/api/v1`) vs. header-based; deprecation policy and sunset headers.
 4. **Multi-region** — active-passive (DR only) vs. active-active with conflict-free replicated data; ties to multi-tenancy decision.
-5. ~~**Multi-tenancy**~~ — **resolved for v2** in [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md) §2: row-level isolation with `tenant_id` propagation; stack-per-tenant deferred to v3 for regulated deployments.
+5. ~~**Multi-tenancy**~~ — **resolved for v2** in [hierarchy-and-multitenancy.md](multitenancy.md) §2: row-level isolation with `tenant_id` propagation; stack-per-tenant deferred to v3 for regulated deployments.
 6. **Disaster-recovery drills** — cadence, ownership, success criteria; tabletop quarterly, live game-day biannually.
 7. **Continuous profiling** — Pyroscope adoption timeline.
 8. **FinOps** — per-service cost attribution (container resource usage × host cost) and chargeback model.

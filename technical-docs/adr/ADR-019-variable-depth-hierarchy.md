@@ -4,7 +4,7 @@
 | -------- | --------- |
 | Status   | Accepted  |
 | Date     | 2026-05-22 |
-| Related  | [ADR-012](ADR-012-ltree-hierarchy.md), [hierarchy-and-multitenancy.md §3](../hierarchy-and-multitenancy.md) |
+| Related  | [ADR-012](ADR-012-ltree-hierarchy.md), [hierarchy-and-multitenancy.md §3](../architecture/multitenancy.md) |
 
 ## Context
 

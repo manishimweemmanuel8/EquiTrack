@@ -4,7 +4,7 @@
 | -------- | --------- |
 | Status   | Accepted  |
 | Date     | 2026-05-22 |
-| Related  | [architecture-blueprint.md §6.2.7](../architecture-blueprint.md), [hierarchy-and-multitenancy.md](../hierarchy-and-multitenancy.md) |
+| Related  | [architecture-blueprint.md §6.2.7](../architecture/blueprint.md), [hierarchy-and-multitenancy.md](../architecture/multitenancy.md) |
 
 ## Context
 

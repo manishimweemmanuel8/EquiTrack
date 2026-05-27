@@ -3,7 +3,7 @@
 > Living document. Update at the end of every sprint (and on any mid-sprint scope change). Source of the agile roadmap is the approved plan at `~/.claude/plans/first-resolve-the-gaps-unified-deer.md`; that file is the *why*, this one is the *what's done / what's next*.
 
 **Cadence:** 2-week sprints. Every sprint ends with a deployable, demoable slice.
-**Definition of Done (per feature):** Flyway migration · JPA entity + `@Filter("tenantFilter")` · REST controller + OpenAPI updated · integration test (happy path + cross-tenant isolation + auth scope) · UI verified in browser against `docker compose up` · [docker-compose.yml](../docker-compose.yml) updated if a new service/dependency is introduced · demo recorded · product-spec acceptance criteria ticked.
+**Definition of Done (per feature):** Flyway migration · JPA entity + `@Filter("tenantFilter")` · REST controller + OpenAPI updated · integration test (happy path + cross-tenant isolation + auth scope) · UI verified in browser against `docker compose up` · [docker-compose.yml](../../docker-compose.yml) updated if a new service/dependency is introduced · demo recorded · product-spec acceptance criteria ticked.
 
 ---
 
@@ -17,18 +17,18 @@
 
 **Window:** completed 2026-05-22. **Outcome:** all foundational gaps closed; reactor builds green.
 
-- [x] Scaffold `organization-service` module (pom, app class, bootstrap.yml, application.yml on port 18085, schema `organization`, test) — registered in root [pom.xml](../pom.xml).
-- [x] Replace placeholder [schema.sql](schema.sql) with per-service Flyway `V1` migrations:
-  - [x] [organization-service V1](../organization-service/src/main/resources/db/migration/V1__init_tenant_and_hierarchy.sql) — `tenant`, `org_tier` (ADR-019), `org_node` with ltree + GIST index.
-  - [x] [auth-service V1](../auth-service/src/main/resources/db/migration/V1__init_identity_and_rbac.sql) — `app_user`, `role`, `user_role_scope` (ltree `scope_root` for ADR-014).
-  - [x] [asset-core-service V1](../asset-core-service/src/main/resources/db/migration/V1__baseline.sql) — extension baseline only.
-  - [x] [depreciation-engine V1](../depreciation-engine/src/main/resources/db/migration/V1__baseline.sql) — extension baseline only.
-- [x] Add MinIO (ADR-018) to [docker-compose.yml](../docker-compose.yml). Keycloak also added to compose.
-- [x] Establish [technical-docs/contracts/openapi/](contracts/openapi/) — one stub per service.
-- [x] Establish [technical-docs/contracts/events/](contracts/events/) — JSON Schemas for `asset.lifecycle.events.v1`, `organization.events.v1`, `auth.user.events.v1`.
-- [x] Add `shared-domain` Maven module — [BaseEntity](../shared-domain/src/main/java/rw/equitrack/shared/domain/BaseEntity.java), [TenantAwareEntity](../shared-domain/src/main/java/rw/equitrack/shared/domain/TenantAwareEntity.java) (with `@FilterDef("tenantFilter")`), [TenantContext](../shared-domain/src/main/java/rw/equitrack/shared/tenant/TenantContext.java).
-- [x] CI no-zero-tests gate in [monorepo-ci-pipeline.yml](../.github/workflows/monorepo-ci-pipeline.yml); new path filters + matrix entries for `organization-service` and `shared-domain`.
-- [x] Backfill ADRs [001](adr/ADR-001-database-per-service.md)–[010](adr/ADR-010-schema-registry.md); index updated. (ADR-004 / 008 / 011 removed when the platform standardised on Docker Compose.)
+- [x] Scaffold `organization-service` module (pom, app class, bootstrap.yml, application.yml on port 18085, schema `organization`, test) — registered in root [pom.xml](../../pom.xml).
+- [x] Replace placeholder [schema.sql](../architecture/schema.sql) with per-service Flyway `V1` migrations:
+  - [x] [organization-service V1](../../organization-service/src/main/resources/db/migration/V1__init_tenant_and_hierarchy.sql) — `tenant`, `org_tier` (ADR-019), `org_node` with ltree + GIST index.
+  - [x] [auth-service V1](../../auth-service/src/main/resources/db/migration/V1__init_identity_and_rbac.sql) — `app_user`, `role`, `user_role_scope` (ltree `scope_root` for ADR-014).
+  - [x] [asset-core-service V1](../../asset-core-service/src/main/resources/db/migration/V1__baseline.sql) — extension baseline only.
+  - [x] [depreciation-engine V1](../../depreciation-engine/src/main/resources/db/migration/V1__baseline.sql) — extension baseline only.
+- [x] Add MinIO (ADR-018) to [docker-compose.yml](../../docker-compose.yml). Keycloak also added to compose.
+- [x] Establish [technical-docs/contracts/openapi/](../contracts/openapi/) — one stub per service.
+- [x] Establish [technical-docs/contracts/events/](../contracts/events/) — JSON Schemas for `asset.lifecycle.events.v1`, `organization.events.v1`, `auth.user.events.v1`.
+- [x] Add `shared-domain` Maven module — [BaseEntity](../../shared-domain/src/main/java/rw/equitrack/shared/domain/BaseEntity.java), [TenantAwareEntity](../../shared-domain/src/main/java/rw/equitrack/shared/domain/TenantAwareEntity.java) (with `@FilterDef("tenantFilter")`), [TenantContext](../../shared-domain/src/main/java/rw/equitrack/shared/tenant/TenantContext.java).
+- [x] CI no-zero-tests gate in [monorepo-ci-pipeline.yml](../../.github/workflows/monorepo-ci-pipeline.yml); new path filters + matrix entries for `organization-service` and `shared-domain`.
+- [x] Backfill ADRs [001](../adr/ADR-001-database-per-service.md)–[010](../adr/ADR-010-schema-registry.md); index updated. (ADR-004 / 008 / 011 removed when the platform standardised on Docker Compose.)
 - [x] Side-effect fix: add per-service `src/test/resources/{application,bootstrap}.yml` disabling Consul/Vault so `contextLoads` runs without external infra. **All 9 reactor modules build green.**
 
 **Verification recorded:** `docker compose config -q` ✓ · `mvn verify` ✓ (6 tests passed) · `ng build` ✓ · all V1 migrations applied against Postgres 17 ✓.
@@ -44,7 +44,7 @@
 ### organization-service
 - [x] JPA entities: `Tenant`, `OrgTier`, `OrgNode` (extends `TenantAwareEntity` where applicable).
 - [x] Repositories with `@Filter("tenantFilter")` activated by `TenantContext` (via `HibernateTenantFilterAspect` so the filter lands on the same Session as `@Transactional` controller methods).
-- [x] Endpoints (updated in [openapi/organization-service.yaml](contracts/openapi/organization-service.yaml)):
+- [x] Endpoints (updated in [openapi/organization-service.yaml](../contracts/openapi/organization-service.yaml)):
   - [x] `POST /tenants` · `GET /tenants/{id}`
   - [x] `POST /tenants/{id}/tiers` (ADR-019)
   - [x] `POST /org-nodes` (computes ltree path from parent)
@@ -53,16 +53,16 @@
 - [x] Emits `organization.events.v1` via direct `KafkaTemplate` (outbox deferred to Sprint 9).
 
 ### auth-service
-- [x] Keycloak realm + client config — [deploy/keycloak/realm-export.json](../deploy/keycloak/realm-export.json).
+- [x] Keycloak realm + client config — [deploy/keycloak/realm-export.json](../../deploy/keycloak/realm-export.json).
 - [x] JPA entities: `AppUser`, `Role`, `UserRoleScope`.
 - [x] EquiTrack JWT issuance (HS256, shared secret) embedding `tenant_id` + `scope_roots[]` (ADR-014). RS256 + Vault PKI deferred to Sprint 9+.
-- [x] Endpoints (updated in [openapi/auth-service.yaml](contracts/openapi/auth-service.yaml)): `POST /token` · `GET /me` · `POST /users` · `POST /users/{id}/grants`.
+- [x] Endpoints (updated in [openapi/auth-service.yaml](../contracts/openapi/auth-service.yaml)): `POST /token` · `GET /me` · `POST /users` · `POST /users/{id}/grants`.
 - [x] Emits `auth.user.events.v1` on user provisioning + grant changes.
 
 ### gateway-service
 - [x] JWT validation via shared HS256 secret (JWKS-based RS256 deferred to Sprint 9+).
 - [x] Propagates `X-Tenant-Id` (and `X-User-Id`) header downstream from validated claim.
-- [x] Routes for `auth-service` (`/api/auth/**`) and `organization-service` (`/api/org/**`) defined programmatically in [RouteConfig](../gateway-service/src/main/java/rw/equitrack/gateway/config/RouteConfig.java) for cross-version stability.
+- [x] Routes for `auth-service` (`/api/auth/**`) and `organization-service` (`/api/org/**`) defined programmatically in [RouteConfig](../../gateway-service/src/main/java/rw/equitrack/gateway/config/RouteConfig.java) for cross-version stability.
 
 ### asset-management-ui
 - [x] Dev-mode login → calls `/api/auth/token` and stores EquiTrack JWT in localStorage.
@@ -89,7 +89,7 @@
 
 - [ ] `asset-core-service` V2 migration: `asset_template` (versioned JSONB schema, ADR-013), `asset` (JSONB attributes, lifecycle = Draft|Registered, FK to org_node).
 - [ ] Entities, repositories with tenant filter.
-- [ ] Endpoints: template publish, asset create/list/get. Update [openapi/asset-core-service.yaml](contracts/openapi/asset-core-service.yaml).
+- [ ] Endpoints: template publish, asset create/list/get. Update [openapi/asset-core-service.yaml](../contracts/openapi/asset-core-service.yaml).
 - [ ] JSON Schema validator wired (`networknt/json-schema-validator`).
 - [ ] UI: raw-JSON template editor; dynamic form from active template; asset registration form.
 - [ ] Tests: schema validation rejects bad payloads; assets cannot reference cross-tenant org_node.

@@ -6,13 +6,13 @@
 | Status        | DRAFT                                                                       |
 | Owner         | Platform Architecture                                                       |
 | Last reviewed | 2026-05-22                                                                  |
-| Related docs  | [architecture-blueprint.md](architecture-blueprint.md), [product-specification.md](product-specification.md) |
+| Related docs  | [architecture-blueprint.md](blueprint.md), [product-specification.md](../product/specification.md) |
 
 ---
 
 ## 1. Context & Goal
 
-EquiTrack v1 was scoped single-tenant ([architecture-blueprint.md §3](architecture-blueprint.md)). To reach the broader market — Rwandan government from Ministry down to *Umudugudu*, international NGOs, and private corporates — the platform must decouple the **organisation structure (hierarchy)** from the **asset attributes** so that a single deployment can serve organisations whose shapes differ radically.
+EquiTrack v1 was scoped single-tenant ([architecture-blueprint.md §3](blueprint.md)). To reach the broader market — Rwandan government from Ministry down to *Umudugudu*, international NGOs, and private corporates — the platform must decouple the **organisation structure (hierarchy)** from the **asset attributes** so that a single deployment can serve organisations whose shapes differ radically.
 
 This document specifies six net-new capabilities introduced in v2:
 
@@ -70,7 +70,7 @@ The platform therefore treats hierarchy depth and tier names as **configuration 
 
 ### 3.2 Schema
 
-Three tables in `organization-db` (new — see [§6.2.7 of architecture-blueprint.md](architecture-blueprint.md)):
+Three tables in `organization-db` (new — see [§6.2.7 of architecture-blueprint.md](blueprint.md)):
 
 ```text
 tenant(id UUID PK, code TEXT UNIQUE, display_name TEXT, sector ENUM('PUBLIC','NGO','PRIVATE'), created_at)
@@ -233,7 +233,7 @@ CREATE INDEX asset_attributes_gin ON asset USING GIN (attributes jsonb_path_ops)
 
 The asset-core service validates `attributes` against the pinned template version on every write; expression indexes can be added per tenant for hot query paths (`((attributes->>'serial_number'))`).
 
-This is consistent with [architecture-blueprint.md §6.2.3](architecture-blueprint.md), which already names `tenant_id` / `asset_class` as future partition keys.
+This is consistent with [architecture-blueprint.md §6.2.3](blueprint.md), which already names `tenant_id` / `asset_class` as future partition keys.
 
 ### 4.2 Examples
 
@@ -325,7 +325,7 @@ EquiTrack adopts **MinIO** as the platform-level S3-compatible object store. It 
 
 **Topology.** 4-node distributed MinIO with erasure coding EC:4 (two parity blocks); per-bucket versioning on for `equitrack-audit-*` and `equitrack-templates-*`; lifecycle rules tier objects older than 90 d to an external S3-compatible cold tier where the customer has one.
 
-**Credentials.** Vault issues short-lived S3 access keys per workload via the AWS secrets engine pointed at MinIO's STS endpoint. No long-lived keys on disk. Workloads authenticate to Vault via AppRole credentials injected through compose secrets — same pattern as the database credentials in [architecture-blueprint.md §7.1](architecture-blueprint.md).
+**Credentials.** Vault issues short-lived S3 access keys per workload via the AWS secrets engine pointed at MinIO's STS endpoint. No long-lived keys on disk. Workloads authenticate to Vault via AppRole credentials injected through compose secrets — same pattern as the database credentials in [architecture-blueprint.md §7.1](blueprint.md).
 
 **Encryption.** SSE-S3 with keys rotated via Vault transit; TLS in transit; MinIO listens only on the internal compose network so only stack services can reach it.
 
@@ -364,7 +364,7 @@ The mobile client is **future work**, but the server contract is specified now s
 
 - Each device gets a `client_id` (UUID) on first registration, bound to a user and tenant.
 - Each mutation produced offline carries a per-device monotonic `op_id` (Lamport-style — strictly increasing within `client_id`, no global ordering required).
-- Mutations are batched and submitted with an `Idempotency-Key` per operation so retries are safe (reusing the existing pattern from [architecture-blueprint.md §6.3](architecture-blueprint.md)).
+- Mutations are batched and submitted with an `Idempotency-Key` per operation so retries are safe (reusing the existing pattern from [architecture-blueprint.md §6.3](blueprint.md)).
 
 ### 8.2 Endpoints
 

@@ -4,7 +4,7 @@
 | -------- | --------- |
 | Status   | Accepted  |
 | Date     | 2026-05-22 |
-| Related  | [hierarchy-and-multitenancy.md §4](../hierarchy-and-multitenancy.md) |
+| Related  | [hierarchy-and-multitenancy.md §4](../architecture/multitenancy.md) |
 
 ## Context
 

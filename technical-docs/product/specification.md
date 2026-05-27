@@ -7,7 +7,7 @@
 | Status        | DRAFT                                                                                                                                                          |
 | Owner         | Product & Domain                                                                                                                                               |
 | Last reviewed | 2026-05-22                                                                                                                                                     |
-| Related docs  | [architecture-blueprint.md](architecture-blueprint.md), [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md), [schema.sql](schema.sql), [adr/](adr/) |
+| Related docs  | [architecture-blueprint.md](../architecture/blueprint.md), [hierarchy-and-multitenancy.md](../architecture/multitenancy.md), [schema.sql](../architecture/schema.sql), [adr/](../adr/) |
 
 
 ---
@@ -16,11 +16,11 @@
 
 EquiTrack is a fixed-asset lifecycle and depreciation platform whose product thesis is **independent auditability**: every state change to a physical asset — acquisition, custody transfer, revaluation, depreciation, disposal — is captured as an immutable, replayable event traceable to a named individual, a place in the organisational tree, and a moment in time. The platform serves three market segments under a single deployment: Rwandan public-sector ministries (MINAGRI, MINALOC, …) reporting against **IPSAS**; international NGOs (UN agencies, IFAD, …) reporting against donor grants and **IFRS**; and private corporates (MTN, Airtel, Bralirwa, …) reporting against statutory accounts and internal audit.
 
-This document is the product source-of-truth: **what** EquiTrack must do, for **whom**, and **under what rules**. It deliberately stops at the boundary defined by [architecture-blueprint.md §1](architecture-blueprint.md): software architecture, runtime topology, and operational concerns live there, and are referenced — not restated — here. Multi-tenant hierarchy, dynamic asset schemas, RBAC scoping, geospatial, object storage, and the offline-sync contract live in [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md) and are likewise referenced.
+This document is the product source-of-truth: **what** EquiTrack must do, for **whom**, and **under what rules**. It deliberately stops at the boundary defined by [architecture-blueprint.md §1](../architecture/blueprint.md): software architecture, runtime topology, and operational concerns live there, and are referenced — not restated — here. Multi-tenant hierarchy, dynamic asset schemas, RBAC scoping, geospatial, object storage, and the offline-sync contract live in [hierarchy-and-multitenancy.md](../architecture/multitenancy.md) and are likewise referenced.
 
 **Audience.** Product managers, finance officers, auditors, tenant administrators, backend and frontend engineers, QA, and customer-success staff onboarding a new tenant.
 
-**Status legend.** As in [architecture-blueprint.md §4](architecture-blueprint.md): `IMPLEMENTED` / `SCAFFOLDED` / `PLANNED`. Everything below is `PLANNED` for v2 unless tagged otherwise.
+**Status legend.** As in [architecture-blueprint.md §4](../architecture/blueprint.md): `IMPLEMENTED` / `SCAFFOLDED` / `PLANNED`. Everything below is `PLANNED` for v2 unless tagged otherwise.
 
 ---
 
@@ -45,7 +45,7 @@ This document is the product source-of-truth: **what** EquiTrack must do, for **
 
 - Real-time streaming analytics or BI dashboards beyond operational KPIs.
 - Self-service tenant onboarding — tenants are admin-provisioned.
-- Native mobile clients — the sync contract is fixed ([hierarchy-and-multitenancy.md §8](hierarchy-and-multitenancy.md#8-offline-first-sync-api)) but no first-party app ships in v2.
+- Native mobile clients — the sync contract is fixed ([hierarchy-and-multitenancy.md §8](../architecture/multitenancy.md#8-offline-first-sync-api)) but no first-party app ships in v2.
 - Edge / air-gapped on-premise deployments.
 - Marketplace of community asset templates (deferred to v3).
 
@@ -53,7 +53,7 @@ This document is the product source-of-truth: **what** EquiTrack must do, for **
 
 ## 3. Persons & Roles
 
-The four engineering roles named in [architecture-blueprint.md §7.1](architecture-blueprint.md) are the **technical** role set; below is the product person view. Each person maps to one or more roles plus a **scope** — a node in the org tree under which their role applies (cascading per [hierarchy-and-multitenancy.md §5](hierarchy-and-multitenancy.md#5-cascading-rbac)).
+The four engineering roles named in [architecture-blueprint.md §7.1](../architecture/blueprint.md) are the **technical** role set; below is the product person view. Each person maps to one or more roles plus a **scope** — a node in the org tree under which their role applies (cascading per [hierarchy-and-multitenancy.md §5](../architecture/multitenancy.md#5-cascading-rbac)).
 
 
 | Person            | Role(s)                       | Typical scope                  | Primary daily task                                              | Success metric                                |
@@ -75,7 +75,7 @@ The four engineering roles named in [architecture-blueprint.md §7.1](architectu
 
 | Term                 | Definition                                                                                                                                     |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Tenant**           | An isolated customer organisation; top-level `tenant_id` per [hierarchy-and-multitenancy.md §2](hierarchy-and-multitenancy.md#2-tenant-model). |
+| **Tenant**           | An isolated customer organisation; top-level `tenant_id` per [hierarchy-and-multitenancy.md §2](../architecture/multitenancy.md#2-tenant-model). |
 | **Tier**             | A configured level in a tenant's hierarchy (`org_tier`). Variable depth per tenant.                                                            |
 | **Org Node**         | A concrete entity at some tier (e.g. *Gasabo District*, *MTN Kigali Branch*); row in `org_node`.                                               |
 | **Asset Template**   | A tenant-owned, versioned JSON Schema describing the attribute shape of one asset class.                                                       |
@@ -125,7 +125,7 @@ Each transition is bound to:
 | `write off`            | Finance Officer (+ approval) | Reason (lost/damaged/obsolete)                 | `AssetWrittenOff`                              | Reason, residual carrying amount        |
 
 
-Event payload schemas are governed by the Schema Registry per [architecture-blueprint.md §6.4](architecture-blueprint.md#64-asynchronous-integration--kafka-event-backbone). Audit immutability guarantees per [architecture-blueprint.md §7.1](architecture-blueprint.md#71-security--compliance).
+Event payload schemas are governed by the Schema Registry per [architecture-blueprint.md §6.4](../architecture/blueprint.md#64-asynchronous-integration--kafka-event-backbone). Audit immutability guarantees per [architecture-blueprint.md §7.1](../architecture/blueprint.md#71-security--compliance).
 
 ---
 
@@ -136,7 +136,7 @@ Event payload schemas are governed by the Schema Registry per [architecture-blue
 **Actors.** Platform Admin, Org Administrator. **Preconditions.** Customer contract signed; IdP federation arranged.
 
 1. Platform Admin creates the tenant (sector tag: `PUBLIC` / `NGO` / `PRIVATE`).
-2. Org Administrator (or Platform Admin on their behalf) defines `org_tier` rows: `(level, code, display_name, allow_skip)` for L1..LN — see canonical examples in [hierarchy-and-multitenancy.md §3.4](hierarchy-and-multitenancy.md#34-three-tenants-three-depths-one-schema).
+2. Org Administrator (or Platform Admin on their behalf) defines `org_tier` rows: `(level, code, display_name, allow_skip)` for L1..LN — see canonical examples in [hierarchy-and-multitenancy.md §3.4](../architecture/multitenancy.md#34-three-tenants-three-depths-one-schema).
 3. Org Administrator publishes the tier set; emits `OrgTierPublished`. Tiers are now visible in the UI as the only valid choices for `org_node.tier_level`.
 4. Org Administrator imports or hand-builds the node tree (CSV import for bulk; UI tree builder for hand edits). Each `OrgNodeCreated` is audited.
 5. Org Administrator assigns roles: `(user_id, role, scope_node_id)` tuples.
@@ -168,7 +168,7 @@ Once published, a template version is immutable; subsequent edits create version
 
 1. Custodian selects asset class → loads the published template's JSON Schema.
 2. UI renders form dynamically from the schema; custodian fills attributes.
-3. Custodian attaches photos via the pre-signed-URL flow in [hierarchy-and-multitenancy.md §7](hierarchy-and-multitenancy.md#7-object-storage--minio) — bytes go direct to object storage.
+3. Custodian attaches photos via the pre-signed-URL flow in [hierarchy-and-multitenancy.md §7](../architecture/multitenancy.md#7-object-storage--minio) — bytes go direct to object storage.
 4. On submit, `asset-core-service` validates attributes against the pinned template version and persists; emits `AssetCreated`.
 5. UI prints a tag (QR + human-readable id) for physical labelling.
 
@@ -195,7 +195,7 @@ Below a tenant-configured value threshold, transfers can auto-complete without t
 
 ### 6.5 Depreciation runs
 
-- **Scheduled.** Monthly batch on the `depreciation-engine` container (host cron + `docker compose exec`, or Spring `@Scheduled` inside the service) computes new book values for in-scope assets per their pinned policy. See [architecture-blueprint.md §6.2.4](architecture-blueprint.md).
+- **Scheduled.** Monthly batch on the `depreciation-engine` container (host cron + `docker compose exec`, or Spring `@Scheduled` inside the service) computes new book values for in-scope assets per their pinned policy. See [architecture-blueprint.md §6.2.4](../architecture/blueprint.md).
 - **On-demand.** Finance Officer triggers a run for a date range and scope (e.g. one subtree, one asset class) — used for ad-hoc closing, audits, and what-if analysis.
 - Inputs (asset state, policy table, fiscal calendar) are snapshotted into the run record so re-running with the same `runId` returns identical output (Goal **P4**).
 
@@ -211,7 +211,7 @@ Auditor browses by asset, by actor, by org subtree, by time range. Every result 
 
 ### 6.8 Offline field-officer sync
 
-Contract defined in [hierarchy-and-multitenancy.md §8](hierarchy-and-multitenancy.md#8-offline-first-sync-api). Product expectations:
+Contract defined in [hierarchy-and-multitenancy.md §8](../architecture/multitenancy.md#8-offline-first-sync-api). Product expectations:
 
 - A field officer can register up to 500 assets and 500 custody changes per device per day offline.
 - `POST /sync/push` is idempotent per `(client_id, op_id)`; retries are safe.
@@ -373,7 +373,7 @@ All share the same code; differences live entirely in tenant configuration.
 | Usability          | Primary tasks (register, transfer, dispose) complete in ≤ 5 clicks from the dashboard.                                               |
 | Accessibility      | WCAG 2.2 AA across the SPA; keyboard navigation, screen-reader labels, sufficient contrast.                                          |
 | Localisation       | English, French, Kinyarwanda; locale-correct date/number/currency formatting.                                                        |
-| Performance        | Edge p95 ≤ 300 ms reads, ≤ 800 ms writes (cross-ref [architecture-blueprint.md §7.2](architecture-blueprint.md#72-reliability-sre)). |
+| Performance        | Edge p95 ≤ 300 ms reads, ≤ 800 ms writes (cross-ref [architecture-blueprint.md §7.2](../architecture/blueprint.md#72-reliability-sre)). |
 | Availability       | Edge 99.99 % monthly per architecture §7.2; tenant-visible status page.                                                              |
 | Data residency     | Per-tenant region pinning (single region in v2; multi-region active-active in v3, see ADR-018 open).                                 |
 | Privacy            | PII fields encrypted at rest at the application layer; redacted in operational logs.                                                 |
@@ -482,4 +482,4 @@ For onboarding rehearsals, demos, and integration tests, three canonical tenants
 | **UN IFAD Rwanda**        | NGO     | 5     | Project officer at L4 *Grant 2026-A* sees only assets bound to that grant             |
 
 
-Tier-name mapping per [hierarchy-and-multitenancy.md §3.5](hierarchy-and-multitenancy.md#35-worked-example--sector-mapping).
+Tier-name mapping per [hierarchy-and-multitenancy.md §3.5](../architecture/multitenancy.md#35-worked-example--sector-mapping).
