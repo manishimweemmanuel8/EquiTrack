@@ -30,7 +30,7 @@ jobs:
           - depreciation-engine
           - media-service
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with: { ref: "${{ github.event.inputs.ref || github.ref }}" }
 
       - uses: actions/setup-java@v4
