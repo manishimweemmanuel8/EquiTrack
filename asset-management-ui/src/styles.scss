@@ -1,1 +1,38 @@
-/* You can add global styles to this file, and also import other style files */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import 'primeicons/primeicons.css';
+
+@layer base {
+  html, body { @apply h-full; }
+  body { @apply font-sans text-ink-800 bg-ink-50 antialiased; margin: 0; }
+  a { @apply text-electric_blue-500; text-decoration: none; }
+  a:hover { @apply text-electric_blue-400; }
+  code { @apply font-mono text-xs bg-ink-100 px-1.5 py-0.5 rounded; }
+}
+
+@layer components {
+  .btn { @apply inline-flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm cursor-pointer border border-transparent transition; }
+  .btn-primary { @apply bg-electric_blue-500 text-white hover:bg-electric_blue-400; }
+  .btn-secondary { @apply bg-white text-ink-800 border-ink-200 hover:bg-ink-50; }
+  .btn-ghost { @apply bg-transparent border-white/30 text-white hover:bg-white/10; }
+
+  .field { @apply grid gap-1.5 text-sm font-semibold text-ink-700; }
+  .field input, .field select, .field textarea {
+    @apply w-full font-normal text-sm px-3 py-2 rounded-lg border border-ink-200 bg-white text-ink-900 outline-none;
+  }
+  .field input:focus, .field select:focus, .field textarea:focus {
+    @apply border-electric_blue-500 ring-2 ring-electric_blue-800;
+  }
+
+  .card { @apply bg-white rounded-xl border border-ink-200 p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]; }
+
+  .nav-link { @apply flex items-center gap-3 px-4 py-2 text-sm font-medium text-ink-600 border-l-[3px] border-transparent cursor-pointer hover:bg-ink-50 hover:text-ink-900; }
+  .nav-link-active { @apply bg-electric_blue-900/40 text-electric_blue-300 border-l-electric_blue-500; }
+
+  .stepper-tab { @apply flex flex-col items-center gap-1.5 px-4 py-3 text-xs font-medium text-ink-500 border-b-2 border-transparent cursor-pointer select-none; }
+  .stepper-tab i { @apply text-base; }
+  .stepper-tab-active { @apply text-electric_blue-500 border-electric_blue-500; }
+  .stepper-tab-done { @apply text-ink-800; }
+}
