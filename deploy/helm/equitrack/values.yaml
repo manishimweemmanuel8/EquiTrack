@@ -1,0 +1,165 @@
+# Global defaults applied to every service unless overridden inside `services.<name>`.
+global:
+  image:
+    registry: ghcr.io/equitrack
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  imagePullSecrets: []
+  domain: equitrack.local
+  # Inject downstream env into every service. Pulled by templates/_helpers.tpl.
+  env:
+    SPRING_PROFILES_ACTIVE: prod
+    EQUITRACK_JWKS_URI: http://auth-service:8080/.well-known/jwks.json
+
+# Stateful infra. In production these point at managed services (RDS, MSK,
+# MongoAtlas, ElastiCache, S3); the in-cluster=false toggle disables the
+# bundled StatefulSets and switches the env wiring to the external endpoints.
+infra:
+  # inCluster=true installs the matching Bitnami subchart (Chart.yaml > dependencies).
+  # For prod, flip every toggle to false and point `host`/`uri`/`endpoint` at the
+  # managed equivalent (RDS, DocumentDB / Mongo Atlas, MSK, ElastiCache, S3).
+  postgres:
+    inCluster: true
+    host: postgres
+    port: 5432
+    database: equitrack
+  mongo:
+    inCluster: true
+    uri: mongodb://mongo:27017/equitrack_audit
+  kafka:
+    inCluster: true
+    bootstrapServers: kafka:9092
+  redis:
+    inCluster: true
+    host: redis
+    port: 6379
+  minio:
+    inCluster: true
+    endpoint: http://minio:9000
+
+# Bitnami subchart overrides (only consulted when the matching inCluster=true)
+postgresql:
+  auth:
+    existingSecret: postgres-superuser
+  primary:
+    persistence: { size: 50Gi }
+mongodb:
+  auth:
+    existingSecret: mongo-superuser
+  persistence: { size: 50Gi }
+kafka:
+  controller: { replicaCount: 3 }
+  persistence: { size: 50Gi }
+redis:
+  architecture: replication
+  master: { persistence: { size: 5Gi } }
+minio:
+  mode: distributed
+  statefulset: { replicaCount: 4 }
+  persistence: { size: 100Gi }
+
+ingress:
+  enabled: true
+  className: nginx
+  tls:
+    enabled: true
+    issuer: letsencrypt-prod
+  hosts:
+    gateway: gateway.equitrack.local
+    app: app.equitrack.local
+
+vault:
+  injector:
+    enabled: true
+  role: equitrack
+
+backups:
+  enabled: true
+  bucket: equitrack-backups-prod
+
+flywayHook:
+  enabled: true
+  services: [auth-service, organization-service, asset-core-service, depreciation-engine]
+
+# Per-service overrides. The `equitrack-service` subchart consumes these.
+services:
+  gateway-service:
+    replicas: 2
+    port: 8080
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits:   { cpu: 1,    memory: 1Gi  }
+    hpa: { enabled: true, minReplicas: 2, maxReplicas: 8, targetCpu: 70 }
+    pdb: { minAvailable: 1 }
+    networkPolicy:
+      allowFrom: [ingress]
+      allowTo: [auth-service, organization-service, asset-core-service, asset-audit-service, media-service, depreciation-engine, redis]
+
+  auth-service:
+    replicas: 2
+    port: 8080
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits:   { cpu: 1,    memory: 1Gi  }
+    hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCpu: 70 }
+    pdb: { minAvailable: 1 }
+    networkPolicy:
+      allowFrom: [gateway-service]
+      allowTo: [postgres, kafka]
+
+  organization-service:
+    replicas: 2
+    port: 8080
+    resources: { requests: { cpu: 200m, memory: 512Mi }, limits: { cpu: 1, memory: 1Gi } }
+    hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCpu: 70 }
+    pdb: { minAvailable: 1 }
+    networkPolicy:
+      allowFrom: [gateway-service, asset-core-service]
+      allowTo: [postgres]
+
+  asset-core-service:
+    replicas: 2
+    port: 8080
+    resources: { requests: { cpu: 300m, memory: 768Mi }, limits: { cpu: 1.5, memory: 1.5Gi } }
+    hpa: { enabled: true, minReplicas: 2, maxReplicas: 10, targetCpu: 70 }
+    pdb: { minAvailable: 1 }
+    networkPolicy:
+      allowFrom: [gateway-service, depreciation-engine]
+      allowTo: [postgres, kafka, organization-service, media-service]
+
+  asset-audit-service:
+    replicas: 2
+    port: 8080
+    resources: { requests: { cpu: 200m, memory: 768Mi }, limits: { cpu: 1, memory: 1.5Gi } }
+    pdb: { minAvailable: 1 }
+    networkPolicy:
+      allowFrom: [gateway-service]
+      allowTo: [mongo, kafka]
+
+  depreciation-engine:
+    replicas: 1
+    port: 8080
+    resources: { requests: { cpu: 200m, memory: 512Mi }, limits: { cpu: 1, memory: 1Gi } }
+    pdb: { minAvailable: 1 }
+    networkPolicy:
+      allowFrom: [gateway-service]
+      allowTo: [postgres, kafka, asset-core-service]
+
+  media-service:
+    replicas: 2
+    port: 8080
+    resources: { requests: { cpu: 100m, memory: 384Mi }, limits: { cpu: 500m, memory: 768Mi } }
+    pdb: { minAvailable: 1 }
+    networkPolicy:
+      allowFrom: [gateway-service, asset-core-service]
+      allowTo: [minio]
+
+  asset-management-ui:
+    replicas: 2
+    port: 80
+    resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: 200m, memory: 256Mi } }
+    hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCpu: 70 }
+    pdb: { minAvailable: 1 }
+    networkPolicy:
+      allowFrom: [ingress]
+      allowTo: []

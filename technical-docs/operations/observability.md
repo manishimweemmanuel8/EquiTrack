@@ -1,8 +1,8 @@
 # Observability
 
-EquiTrack's observability follows the **three pillars** model — metrics, logs, traces — correlated by W3C `traceparent` so an alert in Grafana drills down into the matching log lines and the matching trace span without context switching.
+EquiTrack's observability follows the **three pillars** model — metrics, logs, traces — correlated by World Wide Web Consortium (W3C) `traceparent` so an alert in Grafana drills down into the matching log lines and the matching trace span without context switching.
 
-The single instrumentation standard is **OpenTelemetry** ([ADR-009](../adr/ADR-009-opentelemetry.md)).
+The single instrumentation standard is **OpenTelemetry** ([Architectural Decision Record (ADR)-009](../adr/ADR-009-opentelemetry.md)).
 
 ## Stack
 
@@ -25,8 +25,8 @@ flowchart LR
 | Concern | Source                                                  | Sink       | Surfaced in |
 | ------- | ------------------------------------------------------- | ---------- | ----------- |
 | Metrics | Micrometer → `/actuator/prometheus`                     | Prometheus | Grafana     |
-| Traces  | OTel SDK (W3C `traceparent` propagated through gateway) | Tempo      | Grafana     |
-| Logs    | JSON-structured to stdout, scraped from container logs  | Loki       | Grafana     |
+| Traces  | OpenTelemetry (OTel) Software Development Kit (SDK) (W3C `traceparent` propagated through gateway) | Tempo      | Grafana     |
+| Logs    | JavaScript Object Notation (JSON)-structured to stdout, scraped from container logs  | Loki       | Grafana     |
 
 ## What every service exposes
 
@@ -42,14 +42,14 @@ Every backend service includes `spring-boot-starter-actuator` and exposes:
 
 ## OpenTelemetry collector
 
-Configured in [`deploy/docker/otel-collector.yaml`](../../deploy/docker/otel-collector.yaml). Receives OTLP from every service, fans metrics out to Prometheus exposition and traces to Tempo (or a downstream OTLP exporter such as Honeycomb / Grafana Cloud in production).
+Configured in [`deploy/docker/otel-collector.yaml`](../../deploy/docker/otel-collector.yaml). Receives OpenTelemetry Protocol (OTLP) from every service, fans metrics out to Prometheus exposition and traces to Tempo (or a downstream OTLP exporter such as Honeycomb / Grafana Cloud in production).
 
 ## Grafana
 
 A first dashboard, `EquiTrack — Service Overview`, is committed under `deploy/observability/grafana/dashboards/`. It includes:
 
-- JVM heap, GC pause, thread count (per service)
-- HTTP server request rate, latency p50/p95/p99 (per service, per route)
+- Java Virtual Machine (JVM) heap, Garbage Collection (GC) pause, thread count (per service)
+- Hypertext Transfer Protocol (HTTP) server request rate, latency 50th/95th/99th percentile (p50/p95/p99) (per service, per route)
 - Kafka consumer lag (per consumer group)
 - Postgres connection-pool utilization (HikariCP)
 - Resilience4j circuit-breaker state transitions
@@ -71,7 +71,7 @@ Every request entering the gateway gets a W3C `traceparent` header. The header p
 2. Drill into the span tree — gateway → auth → asset-core → kafka publish.
 3. Jump from a span to the matching log lines in Loki by `trace_id`.
 
-## SLI/SLO targets
+## Service Level Indicator / Service Level Objective (SLI/SLO) targets
 
 | Indicator              | SLI                                          | SLO target            |
 | ---------------------- | -------------------------------------------- | --------------------- |
@@ -100,4 +100,4 @@ Error budgets are tracked from the same Prometheus series. Burn-rate alerts rout
 
 Logs are JSON to stdout, captured by the container runtime. Required fields: `timestamp`, `level`, `logger`, `message`, `trace_id`, `span_id`, `tenant_id` (when in tenant context), `actor_id` (when authenticated).
 
-Do not log secrets, raw JWTs, or PII outside the audit trail.
+Do not log secrets, raw JSON Web Tokens (JWTs), or Personally Identifiable Information (PII) outside the audit trail.

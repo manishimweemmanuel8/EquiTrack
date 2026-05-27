@@ -6,7 +6,7 @@ This guide takes you from a fresh checkout to a running stack with seeded data.
 
 | Tool           | Version     | Verify                |
 | -------------- | ----------- | --------------------- |
-| JDK            | 21          | `java -version`       |
+| Java Development Kit (JDK) | 21 | `java -version`          |
 | Maven          | 3.9+        | `mvn -v`              |
 | Node.js        | 20+         | `node -v`             |
 | npm            | 10+         | `npm -v`              |
@@ -27,13 +27,13 @@ This starts the services listed below on the host. Shifted into the `1808x` / `1
 | ----------- | --------- | ---------------------------------------- |
 | Consul      | 8500      | Service discovery + non-secret config    |
 | Vault       | 8200      | Secrets (dev mode, root token in compose)|
-| PostgreSQL  | 5432      | Transactional store (one DB per service) |
+| PostgreSQL  | 5432      | Transactional store (one Database — DB per service) |
 | MongoDB     | 27017     | Audit event store                        |
 | Redis       | 6379      | Cache + rate-limiting                    |
-| Kafka       | 9092      | Event bus (KRaft mode)                   |
-| Kafka UI    | 8090      | Browser-based Kafka inspector            |
+| Kafka       | 9092      | Event bus (Kafka Raft — KRaft mode)      |
+| Kafka User Interface (UI) | 8090 | Browser-based Kafka inspector       |
 | MinIO       | 9000/9001 | Object store (asset photos, custody proofs) |
-| Keycloak    | 8180      | OIDC provider (dev realm seeded)         |
+| Keycloak    | 8180      | OpenID Connect (OIDC) provider (dev realm seeded) |
 | SonarQube   | 19000     | Code quality dashboard                   |
 
 Check liveness:
@@ -83,9 +83,9 @@ Open [http://localhost:4200](http://localhost:4200). The dev server proxies `/ap
 ./scripts/seed-sprint1.sh
 ```
 
-This provisions two demo tenants and prints two JWTs you can use to log in.
+This provisions two demo tenants and prints two JSON Web Tokens (JWTs) you can use to log in.
 
-## 7. Useful URLs once everything is up
+## 7. Useful Uniform Resource Locators (URLs) once everything is up
 
 | URL                                        | What                              |
 | ------------------------------------------ | --------------------------------- |
@@ -114,6 +114,6 @@ docker compose down -v         # nuke volumes (fresh start)
 | `docker compose up` hangs on Kafka health        | Kafka KRaft needs ~30 s. Wait or `docker compose logs kafka`.              |
 | `BindException` on 5432 / 6379 / 9092            | Local Postgres / Redis / Kafka already running. Stop it or remap the port. |
 | Maven build fails with `module not found`        | Run `mvn -q install` from repo root first (shared-domain must install).    |
-| Angular `npm start` says CORS error              | Gateway is not up, or proxy.conf.json port doesn't match.                  |
+| Angular `npm start` says Cross-Origin Resource Sharing (CORS) error | Gateway is not up, or proxy.conf.json port doesn't match.   |
 | Integration tests can't pull Postgres image      | Docker daemon not running or no internet on first run.                     |
-| SonarQube container restarts                     | Allocate more RAM to Docker (≥ 6 GB for Sonar alone).                      |
+| SonarQube container restarts                     | Allocate more Random Access Memory (RAM) to Docker (≥ 6 GB for Sonar alone). |

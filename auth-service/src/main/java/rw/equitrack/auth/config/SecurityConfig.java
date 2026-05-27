@@ -1,6 +1,5 @@
 package rw.equitrack.auth.config;
 
-import com.nimbusds.jose.JWSAlgorithm;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -16,20 +15,19 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import rw.equitrack.auth.security.JwtProperties;
+import rw.equitrack.auth.security.OidcProperties;
+import rw.equitrack.auth.security.RsaKeyManager;
 
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Configuration
-@EnableConfigurationProperties(JwtProperties.class)
+@EnableConfigurationProperties({JwtProperties.class, OidcProperties.class})
 @EnableMethodSecurity
 public class SecurityConfig {
 
@@ -47,10 +45,9 @@ public class SecurityConfig {
 	}
 
 	@Bean
-	JwtDecoder jwtDecoder(JwtProperties props) {
-		SecretKeySpec key = new SecretKeySpec(
-				props.secret().getBytes(StandardCharsets.UTF_8), JWSAlgorithm.HS256.getName());
-		return NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
+	JwtDecoder jwtDecoder(RsaKeyManager keys) throws java.security.NoSuchAlgorithmException,
+			java.security.spec.InvalidKeySpecException, com.nimbusds.jose.JOSEException {
+		return NimbusJwtDecoder.withPublicKey(keys.getJwk().toRSAPublicKey()).build();
 	}
 
 	@Bean
@@ -80,13 +77,14 @@ public class SecurityConfig {
 				.csrf(AbstractHttpConfigurer::disable)
 				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(a -> a
-						.requestMatchers(HttpMethod.POST, "/token", "/login", "/refresh", "/logout").permitAll()
+						.requestMatchers(HttpMethod.POST, "/login", "/refresh", "/logout").permitAll()
+						.requestMatchers("/oidc/**").permitAll()
 						.requestMatchers(HttpMethod.POST,
 								"/account/password/forgot",
 								"/account/password/reset",
 								"/account/email/verify/confirm",
 								"/invitations/accept").permitAll()
-						.requestMatchers("/actuator/**").permitAll()
+						.requestMatchers("/actuator/**", "/.well-known/jwks.json").permitAll()
 						.anyRequest().authenticated())
 				.oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(jwtConverter)));
 		return http.build();

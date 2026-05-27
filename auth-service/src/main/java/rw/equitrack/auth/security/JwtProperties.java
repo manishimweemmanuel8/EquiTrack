@@ -5,9 +5,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "equitrack.jwt")
 public record JwtProperties(
 		String issuer,
-		String secret,
 		int ttlMinutes,
-		int refreshTtlDays) {
+		int refreshTtlDays,
+		String privateKeyPem,
+		String publicKeyPem,
+		String keyId) {
 
 	public JwtProperties {
 		if (ttlMinutes <= 0) {

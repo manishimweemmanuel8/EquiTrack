@@ -27,12 +27,6 @@ public final class AuthDtos {
 		public String token() { return accessToken; }
 	}
 
-	public record TokenRequest(
-			@NotBlank String keycloakSub,
-			@NotBlank @Email String email,
-			@NotBlank String displayName,
-			@NotNull UUID tenantId) { }
-
 	public record MeResponse(
 			UUID userId,
 			UUID tenantId,

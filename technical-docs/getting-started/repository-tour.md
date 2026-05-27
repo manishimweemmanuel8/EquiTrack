@@ -6,10 +6,10 @@ Where everything lives in the EquiTrack monorepo, and why.
 
 ```
 EquiTrack/
-├── gateway-service/             ← edge router (Spring Cloud Gateway, JWT)
-├── auth-service/                ← identity, RBAC, lifecycle, audit
+├── gateway-service/             ← edge router (Spring Cloud Gateway, JSON Web Token — JWT)
+├── auth-service/                ← identity, Role-Based Access Control (RBAC), lifecycle, audit
 ├── organization-service/        ← tenants, org tree, asset templates
-├── asset-core-service/          ← asset registry, custody, sync, PostGIS
+├── asset-core-service/          ← asset registry, custody, sync, PostgreSQL Geographic Information System extension (PostGIS)
 ├── asset-audit-service/         ← Mongo-backed immutable event log
 ├── depreciation-engine/         ← calculators, runs, reproducibility
 ├── media-service/               ← MinIO-backed asset photos + proofs
@@ -38,21 +38,21 @@ auth-service/
     │   ├── java/rw/equitrack/auth/
     │   │   ├── AuthServiceApplication.java   ← Spring Boot entry point
     │   │   ├── config/                       ← @Configuration classes
-    │   │   ├── domain/                       ← JPA entities (AppUser, Role, ...)
+    │   │   ├── domain/                       ← Java Persistence API (JPA) entities (AppUser, Role, ...)
     │   │   ├── repo/                         ← Spring Data repositories
     │   │   ├── service/                      ← business logic
     │   │   ├── security/                     ← JWT issuance, scope policy
     │   │   ├── lifecycle/                    ← account, invitation, reset
     │   │   ├── audit/                        ← JPA-backed audit trail
     │   │   ├── events/                       ← Kafka event publishers
-    │   │   └── web/                          ← @RestController + DTOs
+    │   │   └── web/                          ← @RestController + Data Transfer Objects (DTOs)
     │   └── resources/
     │       ├── application.yml               ← runtime config
     │       ├── bootstrap.yml                 ← Consul/Vault bootstrap
     │       └── db/migration/                 ← Flyway V1, V2, ... migrations
     └── test/
         ├── java/
-        │   ├── AbstractPostgresIT.java       ← Testcontainers base class
+        │   ├── AbstractPostgresIT.java       ← Testcontainers base class (Integration Test — IT)
         │   └── AuthFlowTests.java            ← integration tests
         └── resources/
             ├── application-it.yml            ← IT profile overrides
@@ -75,12 +75,12 @@ shared-domain/
 
 Everything in `shared-domain` is consumed by every backend service. Keep it small, dependency-free at the Spring level, and stable — breaking changes here cascade everywhere.
 
-## The Angular UI
+## The Angular User Interface (UI)
 
 ```
 asset-management-ui/
 └── src/app/
-    ├── core/          ← services (HTTP clients), guards, interceptors, OTel
+    ├── core/          ← services (Hypertext Transfer Protocol — HTTP clients), guards, interceptors, OpenTelemetry (OTel)
     ├── shared/
     │   ├── layout/    ← app shell, top bar, side nav
     │   └── ui/        ← reusable presentational components
@@ -105,11 +105,11 @@ See [../README.md](../README.md) for the documentation index. Headlines:
 - **architecture/** — how it's built (system context, services, multi-tenancy)
 - **product/** — what it does (personas, accounting rules)
 - **contracts/** — inter-service interfaces (OpenAPI + Kafka schemas)
-- **adr/** — every architectural decision with alternatives and consequences
+- **adr/** — every Architectural Decision Record (ADR) with alternatives and consequences
 - **operations/** — deploy, observe, troubleshoot
 - **delivery/** — sprint-by-sprint progress + recorded demos
 
-## CI
+## Continuous Integration (CI)
 
 Two workflows under [`.github/workflows/`](../../.github/workflows/):
 

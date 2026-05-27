@@ -12,17 +12,17 @@
 
 ## 1. Context & Goal
 
-EquiTrack v1 was scoped single-tenant ([architecture-blueprint.md §3](blueprint.md)). To reach the broader market — Rwandan government from Ministry down to *Umudugudu*, international NGOs, and private corporates — the platform must decouple the **organisation structure (hierarchy)** from the **asset attributes** so that a single deployment can serve organisations whose shapes differ radically.
+EquiTrack v1 was scoped single-tenant ([architecture-blueprint.md §3](blueprint.md)). To reach the broader market — Rwandan government from Ministry down to *Umudugudu*, international Non-Governmental Organizations (NGOs), and private corporates — the platform must decouple the **organisation structure (hierarchy)** from the **asset attributes** so that a single deployment can serve organisations whose shapes differ radically.
 
 This document specifies six net-new capabilities introduced in v2:
 
 1. Tenant isolation with row-level `tenant_id` propagation.
 2. A **dynamic, per-tenant variable-depth** organisational tree.
-3. Tenant-defined custom asset schemas (JSON Schema + JSONB).
-4. Cascading RBAC scoped by subtree.
-5. Geospatial support (PostGIS) for assets and admin boundaries.
+3. Tenant-defined custom asset schemas (JavaScript Object Notation (JSON) Schema + JSON Binary (JSONB)).
+4. Cascading Role-Based Access Control (RBAC) scoped by subtree.
+5. Geospatial support (PostgreSQL Geographic Information System extension — PostGIS) for assets and admin boundaries.
 6. Platform object storage (MinIO) for binary attachments and cold archive.
-7. Offline-first sync API contract (mobile client is future work).
+7. Offline-first sync Application Programming Interface (API) contract (mobile client is future work).
 
 Status legend follows `architecture-blueprint.md §4`: `IMPLEMENTED` / `SCAFFOLDED` / `PLANNED`. Everything in this document is `PLANNED` unless tagged otherwise.
 
@@ -30,11 +30,11 @@ Status legend follows `architecture-blueprint.md §4`: `IMPLEMENTED` / `SCAFFOLD
 
 ## 2. Tenant Model
 
-`tenant_id` (UUID) is the top-level isolation key for every row in every service database except `auth-db` global tables. It is propagated end-to-end:
+`tenant_id` (Universally Unique Identifier — UUID) is the top-level isolation key for every row in every service database except `auth-db` global tables. It is propagated end-to-end:
 
-- The user's JWT carries a `tid` claim (issued by `auth-service`).
+- The user's JSON Web Token (JWT) carries a `tid` claim (issued by `auth-service`).
 - `gateway-service` extracts `tid` from the verified token and injects an `X-Tenant-Id` header on the upstream request.
-- Each backend service binds `tid` into a `TenantContext` request-scoped bean and every JPA repository applies a Hibernate `@Filter` so cross-tenant rows are not returnable even by mistake.
+- Each backend service binds `tid` into a `TenantContext` request-scoped bean and every Java Persistence API (JPA) repository applies a Hibernate `@Filter` so cross-tenant rows are not returnable even by mistake.
 - Kafka events carry `tenant_id` in the event envelope; consumers re-assert the filter on read.
 
 **Isolation strategy.** Row-level isolation in shared databases for v2 — namespace-per-tenant or cluster-per-tenant is deferred to v3 for regulated deployments (closes `architecture-blueprint.md §9` open question #5). Trade-off: cheaper to operate and faster to onboard tenants; mitigates risk via mandatory filters, integration tests that simulate cross-tenant queries, and audit alarms on any query that returns mixed `tenant_id`.
@@ -102,7 +102,7 @@ CREATE INDEX org_node_boundary_gist ON org_node USING GIST (boundary);
 CREATE INDEX org_node_tenant ON org_node (tenant_id);
 ```
 
-Ancestor/descendant queries are O(log n) via `ltree`:
+Ancestor/descendant queries are O(log n) via `ltree` (label tree):
 
 ```sql
 -- all assets under Kigali Province for tenant T
@@ -271,7 +271,7 @@ Two-stage enforcement:
 1. **At token issuance** — `auth-service` resolves the user's scope roots from `organization-service`, embeds them as `scopes: [ltree, ...]` in the JWT.
 2. **At the resource** — `asset-core-service` evaluates a `@PreAuthorize("@hierarchyAuth.canAccess(#assetId)")` via a `HierarchyAuthorizationManager` bean that joins the asset's `org_node.path` against the token's scope roots.
 
-Rejected: per-resource ACLs (does not scale to 14,837 villages × N assets).
+Rejected: per-resource Access Control Lists (ACLs) (does not scale to 14,837 villages × N assets).
 
 ---
 
@@ -279,10 +279,10 @@ Rejected: per-resource ACLs (does not scale to 14,837 villages × N assets).
 
 Both `asset-core-db` and `organization-db` enable the **PostGIS** extension.
 
-- `org_node.boundary GEOGRAPHY(MultiPolygon,4326)` — admin boundary polygon (loaded from national gazetteer or KML imports).
+- `org_node.boundary GEOGRAPHY(MultiPolygon,4326)` — admin boundary polygon (loaded from national gazetteer or Keyhole Markup Language (KML) imports).
 - `org_node.centroid GEOGRAPHY(Point,4326)` — quick label rendering.
 - `asset.location GEOGRAPHY(Point,4326)` — physical position.
-- GiST indexes on all three.
+- Generalized Search Tree (GiST) indexes on all three.
 
 Example queries:
 
@@ -318,18 +318,18 @@ EquiTrack adopts **MinIO** as the platform-level S3-compatible object store. It 
 | Workload | Bucket | Producer | Lifecycle |
 |---|---|---|---|
 | Asset photos & attachments | `equitrack-assets-<env>` | asset-core-service | versioned, 5 y |
-| Audit Merkle-root anchors | `equitrack-audit-<env>` | asset-audit-service | versioned, WORM, 10 y |
+| Audit Merkle-root anchors | `equitrack-audit-<env>` | asset-audit-service | versioned, Write Once Read Many (WORM), 10 y |
 | Kafka tiered-storage segments | `equitrack-kafka-<env>` | Kafka brokers | per topic retention |
-| OTel cold log/trace archive | `equitrack-otel-<env>` | OTel collector | 1 y |
+| OpenTelemetry (OTel) cold log/trace archive | `equitrack-otel-<env>` | OTel collector | 1 y |
 | Tenant template attachments | `equitrack-templates-<env>` | organization-service | versioned, until tenant deletion |
 
-**Topology.** 4-node distributed MinIO with erasure coding EC:4 (two parity blocks); per-bucket versioning on for `equitrack-audit-*` and `equitrack-templates-*`; lifecycle rules tier objects older than 90 d to an external S3-compatible cold tier where the customer has one.
+**Topology.** 4-node distributed MinIO with Erasure Coding (EC:4 — two parity blocks); per-bucket versioning on for `equitrack-audit-*` and `equitrack-templates-*`; lifecycle rules tier objects older than 90 d to an external S3-compatible cold tier where the customer has one.
 
-**Credentials.** Vault issues short-lived S3 access keys per workload via the AWS secrets engine pointed at MinIO's STS endpoint. No long-lived keys on disk. Workloads authenticate to Vault via AppRole credentials injected through compose secrets — same pattern as the database credentials in [architecture-blueprint.md §7.1](blueprint.md).
+**Credentials.** Vault issues short-lived S3 access keys per workload via the AWS secrets engine pointed at MinIO's Security Token Service (STS) endpoint. No long-lived keys on disk. Workloads authenticate to Vault via AppRole credentials injected through compose secrets — same pattern as the database credentials in [architecture-blueprint.md §7.1](blueprint.md).
 
-**Encryption.** SSE-S3 with keys rotated via Vault transit; TLS in transit; MinIO listens only on the internal compose network so only stack services can reach it.
+**Encryption.** Server-Side Encryption with S3-managed keys (SSE-S3) with keys rotated via Vault transit; Transport Layer Security (TLS) in transit; MinIO listens only on the internal compose network so only stack services can reach it.
 
-**Pre-signed URL flow** (avoids proxying bytes through the JVM tier — critical for low-bandwidth mobile clients):
+**Pre-signed Uniform Resource Locator (URL) flow** (avoids proxying bytes through the Java Virtual Machine (JVM) tier — critical for low-bandwidth mobile clients):
 
 ```mermaid
 sequenceDiagram
@@ -383,7 +383,7 @@ The mobile client is **future work**, but the server contract is specified now s
 
 ### 8.3 Conflict resolution
 
-**Last-writer-wins by server timestamp** at field granularity for scalar fields. Every overwrite emits a full `AssetUpdated` event to `asset-audit-service` so the overwritten value is recoverable from the immutable audit log — the audit ledger is the safety net, not the merge engine. Rejected: full CRDTs (complexity not justified at expected mutation rates of < 100 ops/device/day for the field-officer use case).
+**Last-Writer-Wins (LWW) by server timestamp** at field granularity for scalar fields. Every overwrite emits a full `AssetUpdated` event to `asset-audit-service` so the overwritten value is recoverable from the immutable audit log — the audit ledger is the safety net, not the merge engine. Rejected: full Conflict-free Replicated Data Types (CRDTs) (complexity not justified at expected mutation rates of < 100 ops/device/day for the field-officer use case).
 
 ### 8.4 Attachments
 

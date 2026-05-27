@@ -1,4 +1,4 @@
-# ADR-013 — JSONB + Per-Tenant JSON Schema for Dynamic Asset Attributes
+# Architectural Decision Record (ADR)-013 — JSON Binary (JSONB) + Per-Tenant JavaScript Object Notation (JSON) Schema for Dynamic Asset Attributes
 
 | Field    | Value     |
 | -------- | --------- |
@@ -15,7 +15,7 @@ The same EquiTrack deployment must represent assets as heterogeneous as livestoc
 - Store flexible attributes in a single `asset.attributes JSONB` column.
 - Each tenant publishes versioned JSON Schemas in `asset_template(tenant_id, code, version, json_schema)`.
 - Every `asset` row pins the `(template_id, template_version)` it was written under; the asset-core service validates `attributes` against that exact version on every write.
-- Index hot attributes via Postgres GIN (`jsonb_path_ops`) globally, plus per-tenant expression indexes for known query keys.
+- Index hot attributes via Postgres Generalized Inverted Index (GIN) (`jsonb_path_ops`) globally, plus per-tenant expression indexes for known query keys.
 
 ## Alternatives Considered
 
@@ -26,5 +26,5 @@ The same EquiTrack deployment must represent assets as heterogeneous as livestoc
 ## Consequences
 
 - **Positive.** Tenants self-serve; one storage engine; standard JSON Schema tooling for validation and form generation in the UI.
-- **Negative.** Type safety lives in JSON Schema, not the DB — mitigated by validating on every write and by emitting `AssetTemplatePublished` to the audit ledger so historic shapes are recoverable.
+- **Negative.** Type safety lives in JSON Schema, not the Database (DB) — mitigated by validating on every write and by emitting `AssetTemplatePublished` to the audit ledger so historic shapes are recoverable.
 - **Indexing discipline.** Per-tenant expression indexes require admin tooling; without it, large tenants pay GIN-only scan costs.

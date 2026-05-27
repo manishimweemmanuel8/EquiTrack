@@ -25,7 +25,7 @@ This directory is the engineering source of truth for EquiTrack. Product, archit
 | Understand the product, personas, and accounting rules       | [product/specification.md](product/specification.md)                              |
 | See what's shipped, in progress, and planned per sprint      | [delivery/implementation-plan.md](delivery/implementation-plan.md)                |
 | Understand any architectural decision and its alternatives   | [adr/README.md](adr/README.md)                                                    |
-| Find an inter-service API or event schema                    | [contracts/README.md](contracts/README.md)                                        |
+| Find an inter-service Application Programming Interface (API) or event schema | [contracts/README.md](contracts/README.md)                                       |
 | Deploy or operate the stack                                  | [operations/deployment.md](operations/deployment.md)                              |
 | Investigate a runtime issue                                  | [operations/runbooks.md](operations/runbooks.md)                                  |
 | Understand observability (metrics, logs, traces, dashboards) | [operations/observability.md](operations/observability.md)                        |
@@ -71,7 +71,7 @@ technical-docs/
 ## Conventions
 
 - **Status tags** — every architectural section in [architecture/blueprint.md](architecture/blueprint.md) carries `IMPLEMENTED` / `SCAFFOLDED` / `PLANNED`. Match these tags when you write new sections.
-- **ADRs are immutable** — supersede with a new ADR rather than editing. The [ADR index](adr/README.md) tracks status (Accepted / Superseded).
-- **Contracts are source of truth** — services validate their own implementations against the pre-written OpenAPI specs in [contracts/openapi/](contracts/openapi/) and Kafka payloads against [contracts/events/](contracts/events/). Update the contract first; let CI break the implementation; then fix.
+- **Architectural Decision Records (ADRs) are immutable** — supersede with a new ADR rather than editing. The [ADR index](adr/README.md) tracks status (Accepted / Superseded).
+- **Contracts are source of truth** — services validate their own implementations against the pre-written OpenAPI specs in [contracts/openapi/](contracts/openapi/) and Kafka payloads against [contracts/events/](contracts/events/). Update the contract first; let Continuous Integration (CI) break the implementation; then fix.
 - **Diagrams** — prefer Mermaid (renders natively on GitHub). Place source in the doc itself; export PNG to [assets/diagrams/](assets/diagrams/) only if it's referenced from multiple places.
 - **Cross-references** — use relative markdown links. Section deep-links use the rendered slug (`#5-cascading-rbac`).

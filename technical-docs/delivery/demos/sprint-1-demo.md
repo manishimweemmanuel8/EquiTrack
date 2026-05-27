@@ -5,8 +5,8 @@ Goal: a tenant admin signs in, sees only their org tree, and provisions a user �
 ## 0. Prerequisites
 
 - Docker Desktop running.
-- JDK 21 + Maven on PATH.
-- Node + npm on PATH for the UI.
+- Java Development Kit (JDK) 21 + Maven on PATH.
+- Node + npm on PATH for the User Interface (UI).
 
 ## 1. Start infrastructure + services
 
@@ -48,7 +48,7 @@ ACME_ID=<paste>
 GLOBEX_ID=<paste>
 ```
 
-Mint two EquiTrack JWTs via `POST /api/auth/token` (Keycloak realm export at [deploy/keycloak/realm-export.json](../../deploy/keycloak/realm-export.json) provisions the matching test users `admin-acme` / `admin-globex` when Keycloak boots; Sprint 1 accepts the verified sub directly in the request body):
+Mint two EquiTrack JSON Web Tokens (JWTs) via `POST /api/auth/token` (Keycloak realm export at [deploy/keycloak/realm-export.json](../../deploy/keycloak/realm-export.json) provisions the matching test users `admin-acme` / `admin-globex` when Keycloak boots; Sprint 1 accepts the verified sub directly in the request body):
 
 ```bash
 ACME_TOKEN=$(curl -s -X POST http://localhost:18080/api/auth/token \
@@ -90,7 +90,7 @@ curl -s -X POST http://localhost:18080/api/org/org-nodes \
 
 Take screenshots of both browsers side by side for the recording.
 
-## 4. Cross-tenant isolation gate (CLI)
+## 4. Cross-tenant isolation gate (Command-Line Interface — CLI)
 
 ```bash
 # Acme token requesting Globex's subtree — must return [] (filter hides it).
@@ -99,7 +99,7 @@ curl -s "http://localhost:18080/api/org/org-nodes?root=ug" \
 # Expect: []
 ```
 
-## 5. CI gate
+## 5. Continuous Integration (CI) gate
 
 ```bash
 mvn -q verify

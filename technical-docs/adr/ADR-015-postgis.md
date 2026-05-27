@@ -1,4 +1,4 @@
-# ADR-015 — PostGIS for Asset and Admin-Boundary Geospatial Queries
+# Architectural Decision Record (ADR)-015 — PostgreSQL Geographic Information System extension (PostGIS) for Asset and Admin-Boundary Geospatial Queries
 
 | Field    | Value     |
 | -------- | --------- |
@@ -16,14 +16,14 @@ Enable the **PostGIS** extension on `asset-core-db` and `organization-db`:
 
 - `org_node.boundary GEOGRAPHY(MultiPolygon,4326)` + `centroid GEOGRAPHY(Point,4326)`.
 - `asset.location GEOGRAPHY(Point,4326)`.
-- GiST indexes on all three columns.
-- Standard SRID 4326 (WGS-84) end-to-end; transform on display only.
+- Generalized Search Tree (GiST) indexes on all three columns.
+- Standard Spatial Reference System Identifier (SRID) 4326 (World Geodetic System 1984 — WGS-84) end-to-end; transform on display only.
 
-Containment, intersection, and distance queries run as native SQL alongside ordinary asset queries — no separate geo service, no cross-DB joins.
+Containment, intersection, and distance queries run as native Structured Query Language (SQL) alongside ordinary asset queries — no separate geo service, no cross-Database (DB) joins.
 
 ## Alternatives Considered
 
-- **Dedicated geo service (e.g., GeoServer, PostGIS-FDW from a separate cluster)** — extra operator and network hop for zero functional benefit at this scale.
+- **Dedicated geo service (e.g., GeoServer, PostGIS-Foreign Data Wrapper (FDW) from a separate cluster)** — extra operator and network hop for zero functional benefit at this scale.
 - **Lat/lng as plain columns + Haversine in app code** — works for distance only, not for polygon containment; loses GiST acceleration.
 - **MongoDB geo indexes** — viable but assets and admin boundaries already live in Postgres; splitting them is unnecessary.
 
@@ -31,4 +31,4 @@ Containment, intersection, and distance queries run as native SQL alongside ordi
 
 - **Positive.** One engine, one operator (CloudNativePG), one query language. Co-located with the hierarchy tables (ADR-012) so subtree + spatial queries combine naturally.
 - **Negative.** PostGIS extension must be enabled in the Postgres operator image — handled at cluster provisioning, not per-deploy.
-- **Data import.** National gazetteer / KML imports for Rwanda's admin boundaries are a one-time loader job; documented in the implementation plan.
+- **Data import.** National gazetteer / Keyhole Markup Language (KML) imports for Rwanda's admin boundaries are a one-time loader job; documented in the implementation plan.

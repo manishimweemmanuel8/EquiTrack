@@ -61,6 +61,11 @@ public class DepreciationRunService {
 	                               UUID triggeredBy) {
 		UUID tenantId = TenantContext.get();
 		LocalDate periodStart = period.atDay(1);
+
+		var existing = runRepo.findFirstByTenantIdAndOrgNodeIdAndPeriod(tenantId, orgNodeId, periodStart);
+		if (existing.isPresent()) {
+			return existing.get();
+		}
 		LocalDate asOf = period.atEndOfMonth();
 		Map<UUID, BigDecimal> units = unitsProducedByAsset == null ? Map.of() : unitsProducedByAsset;
 

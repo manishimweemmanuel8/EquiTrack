@@ -1,0 +1,14 @@
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.pdb }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+spec:
+  minAvailable: {{ $svc.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "equitrack.selector" (dict "name" $name "root" $) | nindent 6 }}
+{{- end }}
+{{- end }}

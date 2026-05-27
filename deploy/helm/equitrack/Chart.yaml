@@ -1,0 +1,33 @@
+apiVersion: v2
+name: equitrack
+description: EquiTrack platform — gateway, auth, asset-core, asset-audit, depreciation, media, organization, UI.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+maintainers:
+  - name: EquiTrack Platform Team
+
+# Stateful infra (Bitnami charts) installed only when the matching
+# `infra.<x>.inCluster: true` toggle is set. In production set all to `false`
+# and point values at managed services (RDS, MSK, DocumentDB/Atlas, ElastiCache, S3).
+dependencies:
+  - name: postgresql
+    version: "16.7.27"
+    repository: "https://charts.bitnami.com/bitnami"
+    condition: infra.postgres.inCluster
+  - name: mongodb
+    version: "16.5.20"
+    repository: "https://charts.bitnami.com/bitnami"
+    condition: infra.mongo.inCluster
+  - name: kafka
+    version: "32.3.7"
+    repository: "https://charts.bitnami.com/bitnami"
+    condition: infra.kafka.inCluster
+  - name: redis
+    version: "21.2.13"
+    repository: "https://charts.bitnami.com/bitnami"
+    condition: infra.redis.inCluster
+  - name: minio
+    version: "16.0.5"
+    repository: "https://charts.bitnami.com/bitnami"
+    condition: infra.minio.inCluster

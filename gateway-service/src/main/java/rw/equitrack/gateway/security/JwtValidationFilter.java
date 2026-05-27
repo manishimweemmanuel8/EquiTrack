@@ -1,8 +1,14 @@
 package rw.equitrack.gateway.security;
 
-import com.nimbusds.jose.crypto.MACVerifier;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
+import com.nimbusds.jose.proc.JWSVerificationKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import com.nimbusds.jwt.proc.ConfigurableJWTProcessor;
+import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -13,16 +19,16 @@ import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
-import java.nio.charset.StandardCharsets;
+import java.net.URL;
 import java.time.Instant;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
- * Validates the EquiTrack JWT (HS256) on every request that isn't on the
+ * Validates the EquiTrack JWT (RS256) on every request that isn't on the
  * public allowlist, extracts tenant_id, and rewrites the downstream request
- * to carry X-Tenant-Id. Downstream services trust the header because nothing
- * else in the network path can set it. Sprint 9+ replaces HS256 with RS256
- * served via Vault PKI + cached JWKS.
+ * to carry X-Tenant-Id. Public keys are pulled from auth-service's JWKS endpoint
+ * with built-in TTL caching, so signing-key rotation requires no gateway restart.
  */
 @Configuration
 @EnableConfigurationProperties(JwtProperties.class)
@@ -30,17 +36,26 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
 
 	private static final Set<String> PUBLIC_PREFIXES = Set.of(
 			"/actuator",
-			"/api/auth/token", "/api/auth/login", "/api/auth/refresh",
+			"/api/auth/login", "/api/auth/refresh",
+			"/api/auth/oidc/",
 			"/api/auth/account/password/forgot",
 			"/api/auth/account/password/reset",
 			"/api/auth/account/email/verify/confirm",
 			"/api/auth/invitations/accept"
 	);
 
-	private final MACVerifier verifier;
+	private final ConfigurableJWTProcessor<SecurityContext> processor;
 
 	public JwtValidationFilter(JwtProperties props) throws Exception {
-		this.verifier = new MACVerifier(props.secret().getBytes(StandardCharsets.UTF_8));
+		long cacheMs = TimeUnit.MINUTES.toMillis(props.jwksCacheMinutes());
+		JWKSource<SecurityContext> jwkSource = JWKSourceBuilder
+				.create(new URL(props.jwksUri()))
+				.cache(cacheMs, TimeUnit.SECONDS.toMillis(15))
+				.retrying(true)
+				.build();
+		DefaultJWTProcessor<SecurityContext> p = new DefaultJWTProcessor<>();
+		p.setJWSKeySelector(new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, jwkSource));
+		this.processor = p;
 	}
 
 	@Override
@@ -60,10 +75,7 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
 		}
 		try {
 			SignedJWT jwt = SignedJWT.parse(auth.substring("Bearer ".length()).trim());
-			if (!jwt.verify(verifier)) {
-				return reject(exchange, HttpStatus.UNAUTHORIZED);
-			}
-			JWTClaimsSet claims = jwt.getJWTClaimsSet();
+			JWTClaimsSet claims = processor.process(jwt, null);
 			if (claims.getExpirationTime() == null
 					|| claims.getExpirationTime().toInstant().isBefore(Instant.now())) {
 				return reject(exchange, HttpStatus.UNAUTHORIZED);

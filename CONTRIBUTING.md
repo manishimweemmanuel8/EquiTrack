@@ -4,9 +4,9 @@ Thank you for your interest in contributing. This document covers the practical 
 
 ## Prerequisites
 
-- **JDK 21** (Temurin recommended)
+- **Java Development Kit (JDK) 21** (Temurin recommended)
 - **Maven 3.9+**
-- **Node.js 20+** and **npm 10+** (for the Angular UI)
+- **Node.js 20+** and **npm 10+** (for the Angular User Interface — UI)
 - **Docker** and **Docker Compose v2** (for local infrastructure)
 
 ## Getting started
@@ -37,7 +37,7 @@ See [technical-docs/getting-started/](technical-docs/getting-started/) for a dee
    git checkout -b feat/short-description
    ```
 2. **Make your changes**, keeping commits focused and atomic.
-3. **Add or update tests.** Every backend service has a no-zero-tests gate enforced in CI.
+3. **Add or update tests.** Every backend service has a no-zero-tests gate enforced in Continuous Integration (CI).
 4. **Run the full local check before pushing:**
    ```bash
    mvn -q verify
@@ -74,9 +74,9 @@ Scope examples: `auth-service`, `asset-core`, `ui`, `deps`, `infra`.
 
 ## Code style
 
-- **Java:** follow standard Spring Boot conventions. Use records for DTOs where appropriate. Prefer constructor injection.
+- **Java:** follow standard Spring Boot conventions. Use records for Data Transfer Objects (DTOs) where appropriate. Prefer constructor injection.
 - **TypeScript / Angular:** follow the Angular style guide. Use signals and standalone components for new code.
-- **SQL migrations:** Flyway-style, monotonically increasing `V<N>__description.sql` in each service's `src/main/resources/db/migration/`.
+- **Structured Query Language (SQL) migrations:** Flyway-style, monotonically increasing `V<N>__description.sql` in each service's `src/main/resources/db/migration/`.
 
 SonarQube and CodeQL run on every push; address findings before merge.
 
@@ -85,8 +85,8 @@ SonarQube and CodeQL run on every push; address findings before merge.
 - [ ] Branch is up to date with `main`
 - [ ] All tests pass locally (`mvn -q verify`, `npm run test:ci`)
 - [ ] New code has tests
-- [ ] New public APIs are documented in the relevant OpenAPI spec under `technical-docs/contracts/openapi/`
-- [ ] Architectural changes have an ADR under `technical-docs/adr/`
+- [ ] New public Application Programming Interfaces (APIs) are documented in the relevant OpenAPI spec under `technical-docs/contracts/openapi/`
+- [ ] Architectural changes have an Architectural Decision Record (ADR) under `technical-docs/adr/`
 - [ ] No secrets or credentials committed (Vault is the source of truth)
 
 ## Reporting bugs

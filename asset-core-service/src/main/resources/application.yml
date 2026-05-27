@@ -9,7 +9,7 @@ spring:
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:equitrack}
     username: ${POSTGRES_USER:equitrack}
-    password: ${POSTGRES_PASSWORD:equitrack}
+    password: ${POSTGRES_PASSWORD}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -40,6 +40,15 @@ media:
     url: ${MEDIA_SERVICE_URL:http://localhost:18086}
 
 management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,ping
+        liveness:
+          include: livenessState
   endpoints:
     web:
       exposure:

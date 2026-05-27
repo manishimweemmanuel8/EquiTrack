@@ -13,17 +13,17 @@
 
 ## Why this repository exists
 
-EquiTrack is built to the engineering standard used by hyperscale internet services — full microservices, dedicated datastore per service, event-driven decoupling, zero-trust security, first-class observability — applied to the bounded, audit-heavy problem of public-sector asset accounting (IFRS / IPSAS / internal audit). It serves as both a working platform and a **portfolio reference** demonstrating:
+EquiTrack is built to the engineering standard used by hyperscale internet services — full microservices, dedicated datastore per service, event-driven decoupling, zero-trust security, first-class observability — applied to the bounded, audit-heavy problem of public-sector asset accounting (International Financial Reporting Standards / International Public Sector Accounting Standards / internal audit — IFRS / IPSAS). It serves as both a working platform and a **portfolio reference** demonstrating:
 
 - **Modern Java stack** — Java 21, Spring Boot 3.5, Spring Cloud 2025, Maven multi-module reactor.
-- **Service-based architecture** — seven Spring Boot services, one dedicated DB per service, OpenFeign + Resilience4j synchronous, Kafka asynchronous.
-- **Frontend modernization** — standalone-component Angular 21 with Tailwind, PWA, and service-worker offline support.
-- **REST + event contracts** — pre-written OpenAPI 3.1 specs and JSON-Schema event contracts under [`technical-docs/contracts/`](technical-docs/contracts/), validated in CI against the implementations.
+- **Service-based architecture** — seven Spring Boot services, one dedicated Database (DB) per service, OpenFeign + Resilience4j synchronous, Kafka asynchronous.
+- **Frontend modernization** — standalone-component Angular 21 with Tailwind, Progressive Web Application (PWA), and service-worker offline support.
+- **Representational State Transfer (REST) + event contracts** — pre-written OpenAPI 3.1 specs and JavaScript Object Notation (JSON)-Schema event contracts under [`technical-docs/contracts/`](technical-docs/contracts/), validated in Continuous Integration (CI) against the implementations.
 - **Refactoring & modularization** — Sprint 0 closed foundational gaps by extracting `shared-domain` and decomposing the legacy monolithic schema into per-service Flyway migrations.
-- **Secure-by-default coding** — HashiCorp Vault for secrets (no plaintext on disk), JWT validated at every hop, multi-tenant SQL filter enforced by `HibernateTenantFilterAspect`.
-- **CI/CD & engineering hygiene** — GitHub Actions polyglot pipeline with no-zero-tests gate, CodeQL on every push, Dependabot weekly updates, JaCoCo aggregated coverage, optional SonarQube.
+- **Secure-by-default coding** — HashiCorp Vault for secrets (no plaintext on disk), JSON Web Token (JWT) validated at every hop, multi-tenant Structured Query Language (SQL) filter enforced by `HibernateTenantFilterAspect`.
+- **Continuous Integration / Continuous Deployment (CI/CD) & engineering hygiene** — GitHub Actions polyglot pipeline with no-zero-tests gate, CodeQL on every push, Dependabot weekly updates, JaCoCo aggregated coverage, optional SonarQube.
 - **First-class observability** — Actuator + Micrometer + OpenTelemetry → Prometheus → Grafana, with a committed default dashboard.
-- **Architectural decision records** — 16 ADRs under [`technical-docs/adr/`](technical-docs/adr/) covering every load-bearing choice (database-per-service, Kafka, JWT-everywhere, ltree hierarchy, JSONB schemas, cascading RBAC, offline sync, PostGIS, MinIO).
+- **Architectural Decision Records (ADRs)** — 16 ADRs under [`technical-docs/adr/`](technical-docs/adr/) covering every load-bearing choice (database-per-service, Kafka, JWT-everywhere, label tree (ltree) hierarchy, JSON Binary (JSONB) schemas, cascading Role-Based Access Control (RBAC), offline sync, PostgreSQL Geographic Information System extension (PostGIS), MinIO).
 
 > **Looking for a guided entry point?** Start with [`technical-docs/`](technical-docs/) — it has an index, a per-module status dashboard, getting-started guides, architecture documents, operations runbooks, and the full sprint plan.
 
@@ -81,7 +81,7 @@ flowchart LR
   apps -. OTLP .-> otel --> prom --> graf
 ```
 
-Full C4 contexts, container, and component diagrams: [`technical-docs/architecture/blueprint.md`](technical-docs/architecture/blueprint.md).
+Full Context/Container/Component/Code (C4) contexts, container, and component diagrams: [`technical-docs/architecture/blueprint.md`](technical-docs/architecture/blueprint.md).
 
 ---
 
@@ -92,7 +92,7 @@ Full C4 contexts, container, and component diagrams: [`technical-docs/architectu
 | [`gateway-service`](gateway-service/)                           | Edge router; JWT validation; routes to backend services | 18080          |
 | [`auth-service`](auth-service/)                                 | Identity, RBAC, password + lifecycle, audit trail       | 18081          |
 | [`asset-core-service`](asset-core-service/)                     | Asset registry, templates, custody, sync, PostGIS       | 18082          |
-| [`depreciation-engine`](depreciation-engine/)                   | Calculators (SL/DB/SYD/UoP), runs, reproducibility      | 18083          |
+| [`depreciation-engine`](depreciation-engine/)                   | Calculators (Straight-Line / Declining-Balance / Sum-of-Years-Digits / Units-of-Production — SL/DB/SYD/UoP), runs, reproducibility      | 18083          |
 | [`asset-audit-service`](asset-audit-service/)                   | Mongo-backed immutable event log; compliance exports    | 18084          |
 | [`organization-service`](organization-service/)                 | Tenants, variable-depth org tree, asset templates       | 18085          |
 | [`media-service`](media-service/)                               | MinIO-backed asset photos and custody proofs            | 18086          |
@@ -112,11 +112,11 @@ For per-module state, test coverage, and next milestones see [`technical-docs/ST
 | Frontend         | **Angular 21**, Tailwind CSS, PWA / Service Worker                      |
 | Build            | Maven (multi-module reactor), npm                                       |
 | Data             | PostgreSQL 17 + PostGIS, MongoDB 8, Redis 7                             |
-| Event backbone   | Apache Kafka 3.9 (KRaft)                                                |
+| Event backbone   | Apache Kafka 3.9 (Kafka Raft — KRaft)                                   |
 | Object store     | MinIO (S3-compatible)                                                   |
 | Secrets          | HashiCorp Vault (AppRole + dynamic DB creds)                            |
 | Config           | HashiCorp Consul                                                        |
-| Identity         | Keycloak (OIDC)                                                         |
+| Identity         | Keycloak (OpenID Connect — OIDC)                                        |
 | Resilience       | Resilience4j (circuit breaker, retry, bulkhead, time limiter)           |
 | Observability    | Micrometer + OpenTelemetry → Prometheus → **Grafana**                   |
 | Quality gates    | SonarQube, JaCoCo, CodeQL, Dependabot                                   |
@@ -144,13 +144,13 @@ cd asset-management-ui && npm ci && npm start
 
 A longer walkthrough — prerequisites, port map, seed data, troubleshooting — lives in [`technical-docs/getting-started/local-development.md`](technical-docs/getting-started/local-development.md).
 
-Useful local URLs once the stack is up:
+Useful local Uniform Resource Locators (URLs) once the stack is up:
 
 | URL                                          | What                            |
 | -------------------------------------------- | ------------------------------- |
 | <http://localhost:4200>                      | Angular admin dashboard         |
 | <http://localhost:18080/actuator/health>     | Gateway health                  |
-| <http://localhost:18085/swagger-ui.html>     | Organization-service Swagger UI |
+| <http://localhost:18085/swagger-ui.html>     | Organization-service Swagger User Interface (UI) |
 | <http://localhost:13000>                     | Grafana (admin/admin in dev)    |
 | <http://localhost:19090>                     | Prometheus                      |
 | <http://localhost:18090>                     | Kafka UI                        |
@@ -194,7 +194,7 @@ The [`technical-docs/`](technical-docs/) directory is the engineering source of 
 | [`technical-docs/README.md`](technical-docs/README.md)                                                                           | Documentation index + reading order                                   |
 | [`technical-docs/STATUS.md`](technical-docs/STATUS.md)                                                                           | Per-module status, test coverage, next milestones                     |
 | [`technical-docs/getting-started/`](technical-docs/getting-started/)                                                             | Onboarding for new contributors                                       |
-| [`technical-docs/architecture/blueprint.md`](technical-docs/architecture/blueprint.md)                                           | C4 contexts, services, data flows, NFRs                               |
+| [`technical-docs/architecture/blueprint.md`](technical-docs/architecture/blueprint.md)                                           | C4 contexts, services, data flows, Non-Functional Requirements (NFRs) |
 | [`technical-docs/architecture/multitenancy.md`](technical-docs/architecture/multitenancy.md)                                     | Variable-depth org hierarchy, dynamic asset schemas, cascading RBAC   |
 | [`technical-docs/product/specification.md`](technical-docs/product/specification.md)                                             | Personas, accounting rules, acceptance criteria                       |
 | [`technical-docs/adr/README.md`](technical-docs/adr/README.md)                                                                   | 16 architectural decision records                                     |

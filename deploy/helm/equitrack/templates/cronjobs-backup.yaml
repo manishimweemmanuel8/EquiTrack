@@ -1,0 +1,72 @@
+{{- if .Values.backups.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: pg-backup }
+spec:
+  schedule: "0 */6 * * *"
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: pgbackup
+              image: postgres:17-alpine
+              env:
+                - name: PGHOST  ; value: {{ .Values.infra.postgres.host | quote }}
+                - name: PGUSER  ; value: "postgres"
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: postgres-superuser, key: password } }
+              command: ["/bin/sh", "-c"]
+              args:
+                - >-
+                  pg_dumpall | gzip > /tmp/pg-$(date +%F-%H).sql.gz &&
+                  aws s3 cp /tmp/pg-*.sql.gz s3://{{ .Values.backups.bucket }}/pg/
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: mongo-backup }
+spec:
+  schedule: "0 2 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: mongodump
+              image: mongo:8
+              command: ["/bin/sh", "-c"]
+              args:
+                - >-
+                  mongodump --uri="$MONGO_URI" --gzip --archive=/tmp/mongo-$(date +%F).gz &&
+                  aws s3 cp /tmp/mongo-*.gz s3://{{ .Values.backups.bucket }}/mongo/
+              env:
+                - name: MONGO_URI
+                  valueFrom: { secretKeyRef: { name: mongo-uri, key: uri } }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: minio-replicate }
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: mc
+              image: minio/mc:latest
+              command: ["/bin/sh", "-c"]
+              args:
+                - >-
+                  mc alias set hot $MINIO_ENDPOINT $MINIO_AK $MINIO_SK &&
+                  mc alias set cold $COLD_ENDPOINT $COLD_AK $COLD_SK &&
+                  mc mirror --overwrite hot/ cold/
+              envFrom:
+                - secretRef: { name: minio-backup-creds }
+{{- end }}

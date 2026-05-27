@@ -12,7 +12,7 @@
 
 ## 1. Context & Scope
 
-EquiTrack is a fixed-asset lifecycle and depreciation platform for organisations that must produce an independently auditable trail of every asset event — acquisition, transfer, revaluation, depreciation, and disposal — under accounting and compliance regimes (IFRS / IPSAS / internal audit).
+EquiTrack is a fixed-asset lifecycle and depreciation platform for organisations that must produce an independently auditable trail of every asset event — acquisition, transfer, revaluation, depreciation, and disposal — under accounting and compliance regimes (International Financial Reporting Standards / International Public Sector Accounting Standards / internal audit — IFRS / IPSAS).
 
 This document defines the **software architecture** of EquiTrack: how the system is decomposed, how components communicate, how data flows, how it is deployed, observed, and operated, and how non-functional properties (security, reliability, scalability, observability) are achieved. Product requirements, accounting policy, and UX specifications are intentionally out of scope and live in [product-specification.md](../product/specification.md).
 
@@ -20,7 +20,7 @@ The platform is designed to the same engineering bar used by hyperscale, interne
 
 **Audience.** Backend and frontend engineers, SREs, security reviewers, compliance auditors, platform/DevOps engineers, and new contributors onboarding to the platform.
 
-**Conventions.** This document follows the industry-standard engineering design-doc shape (Context → Goals → Non-Goals → Overview → Detailed Design → Cross-cutting concerns → Alternatives Considered → Open Questions) and is reinforced by the well-known Cloud Architecture Framework pillars (Operational Excellence, Security, Reliability, Performance & Cost, Sustainability) and SRE practice (explicit SLIs/SLOs, error budgets, graceful degradation, blameless postmortems). Component diagrams follow the **C4 model** (Level 1 — System Context, Level 2 — Container, Level 3 — Component for selected services).
+**Conventions.** This document follows the industry-standard engineering design-doc shape (Context → Goals → Non-Goals → Overview → Detailed Design → Cross-cutting concerns → Alternatives Considered → Open Questions) and is reinforced by the well-known Cloud Architecture Framework pillars (Operational Excellence, Security, Reliability, Performance & Cost, Sustainability) and Site Reliability Engineering (SRE) practice (explicit Service Level Indicators / Service Level Objectives — SLIs/SLOs, error budgets, graceful degradation, blameless postmortems). Component diagrams follow the **Context/Container/Component/Code (C4) model** (Level 1 — System Context, Level 2 — Container, Level 3 — Component for selected services).
 
 ---
 
@@ -29,13 +29,13 @@ The platform is designed to the same engineering bar used by hyperscale, interne
 | #   | Goal                                                                                              | Measurable signal                                                                                            |
 | --- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | G1  | Every asset state change is independently auditable, immutable, and reproducible.                 | 100 % of lifecycle mutations emit a Kafka event captured by `asset-audit-service`.                           |
-| G2  | Each microservice owns a **dedicated, independent database** (no shared schemas or instances).    | One physical DB cluster (or logical equivalent in managed services) per service; no cross-service DB access. |
-| G3  | Synchronous read APIs at the edge stay responsive under realistic load.                           | Edge p95 ≤ 300 ms, p99 ≤ 800 ms for read endpoints.                                                          |
-| G4  | The system degrades gracefully when any downstream dependency is unavailable.                     | All Feign calls protected by a circuit breaker with a documented fallback; all consumers have a DLQ.         |
+| G2  | Each microservice owns a **dedicated, independent database** (no shared schemas or instances).    | One physical Database (DB) cluster (or logical equivalent in managed services) per service; no cross-service DB access. |
+| G3  | Synchronous read Application Programming Interfaces (APIs) at the edge stay responsive under realistic load. | Edge 95th percentile (p95) ≤ 300 ms, 99th percentile (p99) ≤ 800 ms for read endpoints.                |
+| G4  | The system degrades gracefully when any downstream dependency is unavailable.                     | All Feign calls protected by a circuit breaker with a documented fallback; all consumers have a Dead Letter Queue (DLQ). |
 | G5  | Secrets never live on disk in plaintext outside developer machines.                               | All non-local environments source credentials from Vault via short-lived dynamic credentials.                |
 | G6  | The platform is **Docker-Compose-native** and reproducible across environments from a single declarative stack file. | One [docker-compose.yml](../../docker-compose.yml) describes infra + apps; `docker compose up -d` is the only deployment path. |
 | G7  | The platform scales horizontally without architectural change up to hyperscale ranges.            | No singletons on the write path; every service is stateless; data tier is partition-capable.                 |
-| G8  | Centralised, queryable observability covers logs, metrics, and traces across every service.       | 100 % of requests carry a W3C trace context; logs, metrics, traces correlate by `trace_id`.                  |
+| G8  | Centralised, queryable observability covers logs, metrics, and traces across every service.       | 100 % of requests carry a World Wide Web Consortium (W3C) trace context; logs, metrics, traces correlate by `trace_id`. |
 | G9  | Multi-tenant hierarchical isolation with per-tenant configurable organisational structure.        | Every row carries `tenant_id`; tier depth and names are tenant-owned configuration, not platform code. See [hierarchy-and-multitenancy.md](multitenancy.md). |
 
 ## 3. Non-Goals
@@ -58,7 +58,7 @@ Every integration in this document carries one of three tags so readers can dist
 
 ## 5. Overview
 
-EquiTrack is a Spring Cloud microservice stack fronted by an Angular SPA. A reverse proxy / TLS terminator (e.g. nginx, Traefik, or a managed L7 LB in front of the host) routes external traffic into the **Spring Cloud Gateway** container. The gateway fans out to independent backend microservice containers, each owning a **dedicated database container** and communicating synchronously through OpenFeign (guarded by Resilience4j) and asynchronously through **Apache Kafka** as the durable event backbone. All containers run on the same Docker Compose network defined by [docker-compose.yml](../../docker-compose.yml).
+EquiTrack is a Spring Cloud microservice stack fronted by an Angular Single-Page Application (SPA). A reverse proxy / Transport Layer Security (TLS) terminator (e.g. nginx, Traefik, or a managed L7 load balancer in front of the host) routes external traffic into the **Spring Cloud Gateway** container. The gateway fans out to independent backend microservice containers, each owning a **dedicated database container** and communicating synchronously through OpenFeign (guarded by Resilience4j) and asynchronously through **Apache Kafka** as the durable event backbone. All containers run on the same Docker Compose network defined by [docker-compose.yml](../../docker-compose.yml).
 
 Operations are driven from the declarative compose file (`docker compose up -d` / `down`), secrets flow from HashiCorp **Vault** via short-lived dynamic credentials, and observability is provided as a first-class platform capability (OpenTelemetry → Prometheus / Loki / Tempo, surfaced through Grafana) covering **every** request, log line, and span.
 
@@ -200,17 +200,17 @@ flowchart TD
 
 ### 6.2 Service Catalogue
 
-Each service has the following guaranteed properties: stateless application tier, dedicated database container, declared in [docker-compose.yml](../../docker-compose.yml) with explicit `depends_on` and healthchecks, scalable via `docker compose up --scale <service>=N`, isolated on a shared compose network (only `gateway-service` publishes ports to the host), and OpenTelemetry SDK with W3C `traceparent` propagation.
+Each service has the following guaranteed properties: stateless application tier, dedicated database container, declared in [docker-compose.yml](../../docker-compose.yml) with explicit `depends_on` and healthchecks, scalable via `docker compose up --scale <service>=N`, isolated on a shared compose network (only `gateway-service` publishes ports to the host), and OpenTelemetry Software Development Kit (SDK) with W3C `traceparent` propagation.
 
 #### 6.2.1 `gateway-service` — Edge
 
-- **Responsibility.** Single entry point into the compose stack; routing, JWT validation at edge (`PLANNED`), per-route rate limiting via Redis (`PLANNED`), request signing (`PLANNED`).
+- **Responsibility.** Single entry point into the compose stack; routing, JSON Web Token (JWT) validation at edge (`PLANNED`), per-route rate limiting via Redis (`PLANNED`), request signing (`PLANNED`).
 - **Tech.** Spring Cloud Gateway on WebFlux; service discovery via Consul on the compose network (`IMPLEMENTED` discovery scaffolding).
 - **Data.** None.
 
 #### 6.2.2 `auth-service` — Identity & Access
 
-- **Responsibility.** User identity, credential verification, OIDC federation with external IdP (`PLANNED`), JWT issuance, role assignment (`ADMIN`, `AUDITOR`, `CUSTODIAN`).
+- **Responsibility.** User identity, credential verification, OpenID Connect (OIDC) federation with external Identity Provider (IdP) (`PLANNED`), JWT issuance, role assignment (`ADMIN`, `AUDITOR`, `CUSTODIAN`).
 - **Data.** Dedicated Postgres cluster `auth-db` (3 nodes, sync replication, automated failover via CloudNativePG).
 - **Async deps.** Produces `auth.user.events` — `PLANNED`.
 
@@ -219,7 +219,7 @@ Each service has the following guaranteed properties: stateless application tier
 - **Responsibility.** System-of-record for assets: registration, transfer, revaluation, disposal, custody.
 - **Data.** Dedicated Postgres cluster `asset-core-db` (3 nodes, partition-ready by `tenant_id` / `asset_class` for future sharding); dedicated Redis cluster `core-cache` for hot reference data.
 - **Sync deps.** Calls `auth-service` for token verification; called by `depreciation-engine` for current book values.
-- **Async deps.** Produces `asset.lifecycle.events` using the **transactional outbox pattern** with Debezium CDC tailing the outbox table (`PLANNED`); current code uses a direct Kafka producer (`SCAFFOLDED`).
+- **Async deps.** Produces `asset.lifecycle.events` using the **transactional outbox pattern** with Debezium Change Data Capture (CDC) tailing the outbox table (`PLANNED`); current code uses a direct Kafka producer (`SCAFFOLDED`).
 
 #### 6.2.4 `depreciation-engine` — Valuation
 
@@ -231,21 +231,21 @@ Each service has the following guaranteed properties: stateless application tier
 #### 6.2.5 `asset-audit-service` — Compliance Ledger
 
 - **Responsibility.** Immutable, append-only record of every asset, auth, and depreciation event for audit replay; supports time-travel queries.
-- **Data.** Dedicated MongoDB replica set `audit-db` with time-series collections and TTL-less, write-once collections enforced at the application layer; daily Merkle-root anchoring (`PLANNED`).
+- **Data.** Dedicated MongoDB replica set `audit-db` with time-series collections and Time To Live (TTL)-less, write-once collections enforced at the application layer; daily Merkle-root anchoring (`PLANNED`).
 - **Async deps.** Consumes all three event topics, consumer group `asset-audit`, with retry topic + DLQ (`<topic>.dlq`).
-- **Sync deps.** Read-only HTTP API for the UI.
+- **Sync deps.** Read-only Hypertext Transfer Protocol (HTTP) API for the User Interface (UI).
 
 #### 6.2.6 `asset-management-ui` — Operator Experience
 
-- Angular 17+ SPA, statically built and served from a CDN (`PLANNED`). Talks only to the edge over HTTPS. Authentication via OIDC PKCE flow + short-lived JWT (`PLANNED`).
+- Angular 17+ SPA, statically built and served from a Content Delivery Network (CDN) (`PLANNED`). Talks only to the edge over Hypertext Transfer Protocol Secure (HTTPS). Authentication via OIDC Proof Key for Code Exchange (PKCE) flow + short-lived JWT (`PLANNED`).
 
 #### 6.2.7 `organization-service` — Tenancy & Hierarchy (`PLANNED`)
 
-- **Responsibility.** Tenant registry; per-tenant tier definitions (`org_tier`); the org node tree (`org_node`, adjacency list + ltree materialized path); asset template registry (JSON Schema per tenant); role-scope assignments. Owns everything in [hierarchy-and-multitenancy.md](multitenancy.md) §§2–4.
-- **Data.** Dedicated Postgres cluster `organization-db` (3 nodes, sync replication) with the **ltree** and **PostGIS** extensions enabled. No shared instance with any other service (G2).
-- **Sync deps.** Called by `asset-core-service` for template lookup and scope validation; called by `auth-service` at token issuance to resolve a user's scope subtree roots; called by the UI for org-tree CRUD.
+- **Responsibility.** Tenant registry; per-tenant tier definitions (`org_tier`); the org node tree (`org_node`, adjacency list + label tree (ltree) materialized path); asset template registry (JavaScript Object Notation (JSON) Schema per tenant); role-scope assignments. Owns everything in [hierarchy-and-multitenancy.md](multitenancy.md) §§2–4.
+- **Data.** Dedicated Postgres cluster `organization-db` (3 nodes, sync replication) with the **ltree** and **PostgreSQL Geographic Information System extension (PostGIS)** extensions enabled. No shared instance with any other service (G2).
+- **Sync deps.** Called by `asset-core-service` for template lookup and scope validation; called by `auth-service` at token issuance to resolve a user's scope subtree roots; called by the UI for org-tree Create/Read/Update/Delete (CRUD).
 - **Async deps.** Produces `organization.events` (`TenantCreated`, `OrgTierPublished`, `OrgNodeCreated/Updated/Moved`, `AssetTemplatePublished`); consumed by `asset-audit-service`.
-- **Why a dedicated service (not folded into `auth-service` or `asset-core-service`).** Tenancy + hierarchy is a distinct bounded context with its own lifecycle, consumers, and write cadence (admin-heavy, low TPS) — see ADR-017.
+- **Why a dedicated service (not folded into `auth-service` or `asset-core-service`).** Tenancy + hierarchy is a distinct bounded context with its own lifecycle, consumers, and write cadence (admin-heavy, low Transactions Per Second — TPS) — see Architectural Decision Record ADR-017.
 
 ### 6.3 Synchronous Integration — OpenFeign + Resilience4j
 
@@ -330,11 +330,11 @@ EquiTrack adopts **MinIO** as the platform-level S3-compatible object store, dep
 | OTel cold log/trace archive       | `equitrack-otel-<env>`       | OTel collector       | 1 y                                    |
 | Tenant template attachments       | `equitrack-templates-<env>`  | organization-service | versioned, until tenant deletion       |
 
-**Credentials.** Vault issues short-lived S3 access keys per workload via the AWS secrets engine pointed at MinIO's STS endpoint. Workloads authenticate to Vault using AppRole credentials injected through compose secrets/env (same pattern as DB creds — §7.1). No long-lived keys on disk.
+**Credentials.** Vault issues short-lived S3 access keys per workload via the AWS secrets engine pointed at MinIO's Security Token Service (STS) endpoint. Workloads authenticate to Vault using AppRole credentials injected through compose secrets/env (same pattern as DB creds — §7.1). No long-lived keys on disk.
 
-**Encryption.** SSE-S3 at rest with keys rotated via Vault transit; TLS in transit; MinIO sits on the internal compose network so only stack services can reach it.
+**Encryption.** Server-Side Encryption with S3-managed keys (SSE-S3) at rest with keys rotated via Vault transit; TLS in transit; MinIO sits on the internal compose network so only stack services can reach it.
 
-**Direct-upload flow.** For large binaries (asset photos, scans uploaded from low-bandwidth field devices), services mint **pre-signed PUT URLs** so clients upload bytes directly to MinIO without proxying through the JVM tier. Full sequence and contract live in [hierarchy-and-multitenancy.md §7](multitenancy.md).
+**Direct-upload flow.** For large binaries (asset photos, scans uploaded from low-bandwidth field devices), services mint **pre-signed PUT Uniform Resource Locators (URLs)** so clients upload bytes directly to MinIO without proxying through the Java Virtual Machine (JVM) tier. Full sequence and contract live in [hierarchy-and-multitenancy.md §7](multitenancy.md).
 
 See ADR-018 for the rationale and rejected alternatives.
 
@@ -346,8 +346,8 @@ See ADR-018 for the rationale and rejected alternatives.
 
 - **Edge.** Reverse proxy in front of `gateway-service` terminates TLS 1.3; optional WAF / DDoS protection at the network boundary (`PLANNED`).
 - **Identity.** OIDC federation with the customer's IdP; `auth-service` issues short-lived JWTs (signing key in Vault, rotated automatically). JWTs validated at the gateway and re-validated per service (defence in depth).
-- **Authorisation.** Role model: `ADMIN`, `AUDITOR`, `CUSTODIAN`. Method-level `@PreAuthorize` (`PLANNED`); coarse RBAC at the gateway.
-- **Secrets.** HashiCorp Vault with **KV v2** for static secrets and **dynamic database credentials** (short-lived, rotated automatically). Workloads authenticate to Vault via **AppRole** with role-id/secret-id injected through compose secrets — no static Vault tokens baked into images.
+- **Authorisation.** Role model: `ADMIN`, `AUDITOR`, `CUSTODIAN`. Method-level `@PreAuthorize` (`PLANNED`); coarse Role-Based Access Control (RBAC) at the gateway.
+- **Secrets.** HashiCorp Vault with **Key/Value (KV) v2** for static secrets and **dynamic database credentials** (short-lived, rotated automatically). Workloads authenticate to Vault via **AppRole** with role-id/secret-id injected through compose secrets — no static Vault tokens baked into images.
 - **Transport.** TLS 1.3 at the edge; the internal compose network is not published to the host. Application-level TLS between containers (`PLANNED`) is the upgrade path if east-west encryption becomes a requirement.
 - **Audit immutability.** Lifecycle events flow through Kafka into MongoDB collections that reject updates and deletes at the application layer; **daily Merkle-root anchoring** (hash of all audit events for the day, signed and exported externally) prevents undetected tampering at the storage layer (`PLANNED`).
 - **Supply chain.** Container images built reproducibly via BuildKit; SBOMs generated per build (`PLANNED`).
@@ -355,13 +355,13 @@ See ADR-018 for the rationale and rejected alternatives.
   - *Spoofing* — JWT + Vault AppRole.
   - *Tampering* — Merkle-anchored audit.
   - *Repudiation* — every mutation produces an immutable Kafka event.
-  - *Information disclosure* — Vault-managed secrets, encrypted-at-rest, PII redactors in structured logs.
+  - *Information disclosure* — Vault-managed secrets, encrypted-at-rest, Personally Identifiable Information (PII) redactors in structured logs.
   - *Denial of service* — edge reverse proxy + gateway rate limiting + Resilience4j bulkheads + horizontal `--scale` headroom.
   - *Elevation of privilege* — per-service role re-validation, least-privilege container users.
 
 ### 7.2 Reliability (SRE)
 
-| User journey                          | SLI                          | SLO target         |
+| User journey                          | Service Level Indicator (SLI) | Service Level Objective (SLO) target |
 | ------------------------------------- | ---------------------------- | ------------------ |
 | Login                                 | Success rate, latency p95    | 99.95 % / ≤ 400 ms |
 | Asset read                            | Success rate, latency p95    | 99.95 % / ≤ 300 ms |
@@ -389,7 +389,7 @@ Error-budget policy: when monthly burn exceeds 50 % of allocation, all feature w
 - **Orchestration.** Docker Compose is the **canonical runtime**. One container per service declared in [docker-compose.yml](../../docker-compose.yml), scaled with `docker compose up --scale <service>=N` on a single host or promoted to **Docker Swarm** for multi-host scheduling (`PLANNED`).
 - **Packaging.** Each service builds a single OCI image via [deploy/docker/](../../deploy/docker/); environment differences are absorbed by `.env` files and compose overrides (e.g. `docker-compose.prod.yml`).
 - **Promotion.** Promotion between `dev → staging → prod` is a pull request that updates image tags / `.env` for the target host; deployment is `docker compose pull && docker compose up -d`.
-- **CI.** GitHub Actions: build → unit + integration tests → container build (BuildKit) → push to registry → trigger deploy on the target host (`PLANNED`).
+- **Continuous Integration (CI).** GitHub Actions: build → unit + integration tests → container build (BuildKit) → push to registry → trigger deploy on the target host (`PLANNED`).
 - **Resilience primitives.** Per-service healthchecks (`healthcheck:` in compose), `depends_on: condition: service_healthy` for startup ordering, `restart: unless-stopped` policies, and graceful shutdown hooks tied to Kafka offset commits.
 - **Local developer loop.** `docker compose up -d` brings the whole stack up on a laptop; iterate on a single service by rebuilding its image (`docker compose up -d --build <service>`) without restarting the rest.
 - **Runbooks.** One per service under `technical-docs/runbooks/` (`PLANNED`).
@@ -482,10 +482,10 @@ Full ADRs to be written under `technical-docs/adr/` (`PLANNED`). Seeds:
 - **ADR-009** OpenTelemetry as the single instrumentation standard for logs, metrics, and traces.
 - **ADR-010** Schema Registry as the source of truth for Kafka event contracts.
 - **ADR-012** Adjacency list + ltree materialized path for org hierarchy.
-- **ADR-013** JSONB + per-tenant JSON Schema for dynamic asset attributes.
+- **ADR-013** JSON Binary (JSONB) + per-tenant JSON Schema for dynamic asset attributes.
 - **ADR-014** Cascading RBAC scoped by org subtree.
 - **ADR-015** PostGIS for asset and admin-boundary geospatial queries.
-- **ADR-016** Offline sync via per-device Lamport `op_id` + LWW conflict resolution with audit recovery.
+- **ADR-016** Offline sync via per-device Lamport `op_id` + Last-Writer-Wins (LWW) conflict resolution with audit recovery.
 - **ADR-017** Dedicated `organization-service` (vs. extending `auth-service` or `asset-core-service`).
 - **ADR-018** MinIO as the platform object store (S3-compatible, bucket-per-service, Vault-issued credentials).
 - **ADR-019** Per-tenant variable-depth hierarchy via `org_tier` configuration.

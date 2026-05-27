@@ -66,6 +66,17 @@ export class AuthService {
     );
   }
 
+  startSsoLogin(redirectAfter: string = '/'): void {
+    const url = `/api/auth/oidc/authorize?redirectAfter=${encodeURIComponent(redirectAfter)}`;
+    window.location.assign(url);
+  }
+
+  completeSsoLogin(code: string, state: string): Observable<TokenResponse> {
+    return this.http.post<TokenResponse>('/api/auth/oidc/callback', { code, state }).pipe(
+      tap(res => this.persist(res))
+    );
+  }
+
   refresh(): Observable<TokenResponse> {
     const rt = this.refreshTokenValue();
     if (!rt) {

@@ -1,0 +1,23 @@
+---
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: postgres-partition
+  namespace: equitrack-chaos
+spec:
+  action: partition
+  mode: all
+  selector:
+    namespaces: [equitrack]
+    labelSelectors:
+      app.kubernetes.io/name: asset-core-service
+  direction: to
+  target:
+    mode: all
+    selector:
+      namespaces: [equitrack]
+      labelSelectors:
+        app.kubernetes.io/name: postgres
+  duration: 60s
+# Expected: readiness probe flips pods to not-ready, traffic reroutes;
+# alerts fire and clear; no requests are silently dropped (gateway returns 503).

@@ -1,4 +1,4 @@
-# ADR-017 — Dedicated `organization-service` for Tenancy + Hierarchy
+# Architectural Decision Record (ADR)-017 — Dedicated `organization-service` for Tenancy + Hierarchy
 
 | Field    | Value     |
 | -------- | --------- |
@@ -12,11 +12,11 @@ EquiTrack v2 introduces tenants, a configurable org tier model, the org node tre
 
 ## Decision
 
-Create a new `organization-service` with its own `organization-db` (PostgreSQL 17 + ltree + PostGIS). It owns: `tenant`, `org_tier`, `org_node`, `asset_template`, and role-scope assignments. It is called synchronously by `auth-service` (at token issuance for scope resolution) and by `asset-core-service` (for template lookup and scope validation), and produces the `organization.events` Kafka topic.
+Create a new `organization-service` with its own `organization-db` (PostgreSQL 17 + label tree (ltree) + PostgreSQL Geographic Information System extension (PostGIS)). It owns: `tenant`, `org_tier`, `org_node`, `asset_template`, and role-scope assignments. It is called synchronously by `auth-service` (at token issuance for scope resolution) and by `asset-core-service` (for template lookup and scope validation), and produces the `organization.events` Kafka topic.
 
 ## Alternatives Considered
 
-- **Extend `auth-service`.** Tenants and roles are identity concerns, so this is tempting. But `auth-service` is on the hot read path for every request — coupling its release cadence to admin-heavy hierarchy CRUD inflates its blast radius. It would also force `auth-db` to host ltree/PostGIS extensions it otherwise does not need.
+- **Extend `auth-service`.** Tenants and roles are identity concerns, so this is tempting. But `auth-service` is on the hot read path for every request — coupling its release cadence to admin-heavy hierarchy Create/Read/Update/Delete (CRUD) inflates its blast radius. It would also force `auth-db` to host ltree/PostGIS extensions it otherwise does not need.
 - **Extend `asset-core-service`.** Keeps hierarchy close to the assets that reference it, but violates the database-per-service principle (G2) — `asset-core-db` would hold tenancy state used by *every* other service, becoming a de-facto shared schema.
 
 ## Consequences

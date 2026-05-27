@@ -39,6 +39,10 @@
         <springdoc.version>2.6.0</springdoc.version>
         <mapstruct.version>1.6.3</mapstruct.version>
         <jacoco.version>0.8.13</jacoco.version>
+        <!-- Coverage gate: bump to 0.70 once each module hits the bar. Disabled
+             by default so CI is green during ramp-up; enable with -Dcoverage.gate.enabled=true. -->
+        <coverage.gate.enabled>false</coverage.gate.enabled>
+        <coverage.gate.line>0.70</coverage.gate.line>
         <sonar-maven-plugin.version>5.0.0.4389</sonar-maven-plugin.version>
 
         <!-- SonarQube project-wide settings -->
@@ -132,6 +136,28 @@
                         <goals>
                             <goal>report</goal>
                         </goals>
+                    </execution>
+                    <execution>
+                        <id>jacoco-check</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <haltOnFailure>${coverage.gate.enabled}</haltOnFailure>
+                            <rules>
+                                <rule>
+                                    <element>BUNDLE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>${coverage.gate.line}</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

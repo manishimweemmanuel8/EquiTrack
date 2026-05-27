@@ -27,7 +27,6 @@ import rw.equitrack.auth.web.dto.AuthDtos.LoginRequest;
 import rw.equitrack.auth.web.dto.AuthDtos.LogoutRequest;
 import rw.equitrack.auth.web.dto.AuthDtos.MeResponse;
 import rw.equitrack.auth.web.dto.AuthDtos.RefreshRequest;
-import rw.equitrack.auth.web.dto.AuthDtos.TokenRequest;
 import rw.equitrack.auth.web.dto.AuthDtos.TokenResponse;
 import org.springframework.http.HttpStatus;
 
@@ -66,24 +65,6 @@ public class AuthController {
 		this.issuer = issuer;
 		this.refreshTokens = refreshTokens;
 		this.props = props;
-	}
-
-	@PostMapping("/token")
-	@Transactional
-	public ResponseEntity<TokenResponse> token(@Valid @RequestBody TokenRequest req) {
-		AppUser user = users.findByExternalSub(req.keycloakSub())
-				.orElseGet(() -> {
-					AppUser fresh = new AppUser();
-					fresh.setTenantId(req.tenantId());
-					fresh.setExternalSub(req.keycloakSub());
-					fresh.setEmail(req.email());
-					fresh.setDisplayName(req.displayName());
-					return users.saveAndFlush(fresh);
-				});
-		if (!"ACTIVE".equals(user.getStatus())) {
-			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User inactive");
-		}
-		return ResponseEntity.ok(buildTokenResponse(user, null));
 	}
 
 	@PostMapping({"/login"})

@@ -10,7 +10,7 @@ spring:
 minio:
   endpoint: ${MINIO_ENDPOINT:http://localhost:19010}
   access-key: ${MINIO_ACCESS_KEY:equitrack}
-  secret-key: ${MINIO_SECRET_KEY:equitrack-dev-secret}
+  secret-key: ${MINIO_SECRET_KEY}
   bucket-prefix: ${MINIO_BUCKET_PREFIX:}
   vault-enabled: ${MINIO_VAULT_ENABLED:false}
   vault:
@@ -18,6 +18,15 @@ minio:
     refresh-check-ms: ${MINIO_VAULT_REFRESH_CHECK_MS:60000}
 
 management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,ping
+        liveness:
+          include: livenessState
   endpoints:
     web:
       exposure:

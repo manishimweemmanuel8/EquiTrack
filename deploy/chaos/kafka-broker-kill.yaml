@@ -1,0 +1,18 @@
+---
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: kafka-broker-kill
+  namespace: equitrack-chaos
+spec:
+  action: pod-kill
+  mode: one
+  selector:
+    namespaces: [equitrack]
+    labelSelectors:
+      app.kubernetes.io/name: kafka
+  duration: 30s
+  scheduler:
+    cron: "@every 1h"
+# Expected recovery: producers retry, partitions rebalance, consumer lag spike
+# clears within 2 min. Verified by Grafana `KafkaConsumerLagHigh` not firing.

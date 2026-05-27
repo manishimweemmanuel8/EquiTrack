@@ -35,14 +35,14 @@ When reporting, include:
 
 ## Out of Scope
 
-- Vulnerabilities in third-party dependencies that already have a published CVE and are tracked by Dependabot.
+- Vulnerabilities in third-party dependencies that already have a published Common Vulnerabilities and Exposures (CVE) entry and are tracked by Dependabot.
 - Issues that require physical access to a developer machine.
 - Social engineering attacks against contributors.
 - Dev-only credentials in [`deploy/keycloak/realm-export.json`](deploy/keycloak/realm-export.json) — these are placeholder secrets intended for local development only and must be replaced before any non-local deployment.
 
 ## Secure Coding Practices
 
-This repository enforces the following security baselines via CI:
+This repository enforces the following security baselines via Continuous Integration (CI):
 
 - CodeQL static analysis on every push (Java + JavaScript).
 - Dependabot weekly updates for Maven, npm, Docker, and GitHub Actions.

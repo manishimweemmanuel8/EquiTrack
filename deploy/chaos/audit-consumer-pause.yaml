@@ -1,0 +1,16 @@
+---
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: audit-consumer-pause
+  namespace: equitrack-chaos
+spec:
+  action: pod-failure
+  mode: all
+  selector:
+    namespaces: [equitrack]
+    labelSelectors:
+      app.kubernetes.io/name: asset-audit-service
+  duration: 120s
+# Expected: KafkaConsumerLagHigh fires after ~1 min, consumer-group rebalance
+# completes when pods recover, lag drains back to 0 within 3 min.

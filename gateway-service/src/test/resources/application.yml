@@ -1,8 +1,19 @@
 spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration
   cloud:
     consul: { enabled: false, config: { enabled: false }, discovery: { enabled: false } }
     vault: { enabled: false }
+    gateway:
+      server:
+        webflux:
+          default-filters: []
 
 equitrack:
   jwt:
-    secret: test-secret-test-secret-test-secret-test-secret-32bytes-min!!
+    jwks-uri: http://127.0.0.1:1/.well-known/jwks.json
+    jwks-cache-minutes: 10
+  cors:
+    allowed-origins: http://localhost:4200

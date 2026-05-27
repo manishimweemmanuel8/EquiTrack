@@ -1,4 +1,4 @@
-# ADR-001 — Database-per-service
+# Architectural Decision Record (ADR)-001 — Database-per-service
 
 **Status:** Accepted
 
@@ -6,7 +6,7 @@
 Microservices that share a database become coupled through schema, blocking independent deploys and creating cross-team contention on migrations. EquiTrack has 5+ services with distinct domains (identity, asset core, hierarchy, audit, depreciation).
 
 ## Decision
-Each backend service owns its own Postgres schema (or, for `asset-audit-service`, its own MongoDB database). No service reads another service's tables directly; inter-service data flows over Kafka events or HTTP APIs. Logical isolation today (separate schemas, one Postgres cluster); physical isolation (separate clusters) reserved for scale or compliance.
+Each backend service owns its own Postgres schema (or, for `asset-audit-service`, its own MongoDB database). No service reads another service's tables directly; inter-service data flows over Kafka events or Hypertext Transfer Protocol (HTTP) Application Programming Interfaces (APIs). Logical isolation today (separate schemas, one Postgres cluster); physical isolation (separate clusters) reserved for scale or compliance.
 
 ## Alternatives
 - Shared schema with table prefixes — rejected: re-introduces deploy coupling.

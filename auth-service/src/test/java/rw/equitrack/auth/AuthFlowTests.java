@@ -18,7 +18,6 @@ import rw.equitrack.auth.repo.UserRoleScopeRepository;
 import rw.equitrack.auth.security.EquiTrackJwtIssuer;
 import rw.equitrack.auth.security.ScopePolicy;
 import rw.equitrack.auth.web.dto.AuthDtos.MeResponse;
-import rw.equitrack.auth.web.dto.AuthDtos.TokenRequest;
 import rw.equitrack.auth.web.dto.AuthDtos.TokenResponse;
 
 import java.text.ParseException;
@@ -34,43 +33,6 @@ class AuthFlowTests extends AbstractPostgresIT {
 	@Autowired RoleRepository roles;
 	@Autowired UserRoleScopeRepository grants;
 	@Autowired EquiTrackJwtIssuer issuer;
-
-	@Test
-	void token_exchange_provisions_user_and_embeds_tenant_and_scopes() throws ParseException {
-		UUID tenantId = UUID.randomUUID();
-		UUID userId = UUID.randomUUID();
-		AppUser u = new AppUser();
-		u.setId(userId);
-		u.setTenantId(tenantId);
-		u.setExternalSub("kc-sub-exchange-1");
-		u.setEmail("admin@acme.test");
-		u.setDisplayName("Acme Admin");
-		users.saveAndFlush(u);
-
-		Role role = new Role();
-		role.setTenantId(tenantId);
-		role.setCode("tenant_admin");
-		role.setLabel("Tenant Admin");
-		Role savedRole = roles.saveAndFlush(role);
-
-		UserRoleScope grant = new UserRoleScope();
-		grant.setTenantId(tenantId);
-		grant.setUserId(userId);
-		grant.setRoleId(savedRole.getId());
-		grant.setScopeRoot("rw.kigali");
-		grants.saveAndFlush(grant);
-
-		TokenRequest req = new TokenRequest("kc-sub-exchange-1", "admin@acme.test",
-				"Acme Admin", tenantId);
-		ResponseEntity<TokenResponse> res = rest.postForEntity("/token", req, TokenResponse.class);
-		assertThat(res.getStatusCode().is2xxSuccessful()).isTrue();
-		assertThat(res.getBody()).isNotNull();
-
-		JWTClaimsSet claims = issuer.verify(res.getBody().token());
-		assertThat(UUID.fromString(claims.getStringClaim("tenant_id"))).isEqualTo(tenantId);
-		assertThat(claims.getStringClaim("email")).isEqualTo("admin@acme.test");
-		assertThat(claims.getStringListClaim("scope_roots")).containsExactly("rw.kigali");
-	}
 
 	@Test
 	void scope_root_enforcement_rejects_out_of_scope_path() {

@@ -1,0 +1,36 @@
+# Production values: every stateful component is managed.
+# Plug in the actual endpoints below before `helm upgrade --install`.
+
+infra:
+  postgres:
+    inCluster: false
+    host: equitrack-prod.cluster-xyz.eu-west-1.rds.amazonaws.com
+    port: 5432
+    database: equitrack
+  mongo:
+    inCluster: false
+    uri: mongodb+srv://equitrack-prod.abcde.mongodb.net/equitrack_audit
+  kafka:
+    inCluster: false
+    bootstrapServers: b-1.equitrack-prod.kafka.eu-west-1.amazonaws.com:9092
+  redis:
+    inCluster: false
+    host: equitrack-prod.abcdef.0001.euw1.cache.amazonaws.com
+    port: 6379
+  minio:
+    inCluster: false
+    endpoint: https://s3.eu-west-1.amazonaws.com  # S3-compatible
+
+ingress:
+  hosts:
+    gateway: gateway.equitrack.io
+    app: app.equitrack.io
+  tls:
+    issuer: letsencrypt-prod
+
+vault:
+  injector: { enabled: true }
+
+backups:
+  enabled: true
+  bucket: equitrack-backups-prod

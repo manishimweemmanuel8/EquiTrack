@@ -14,6 +14,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/login/login.component').then(m => m.LoginComponent)
   },
   {
+    path: 'auth/callback',
+    loadComponent: () => import('./features/auth/sso-callback.component').then(m => m.SsoCallbackComponent)
+  },
+  {
     path: 'forgot-password',
     loadComponent: () => import('./features/account/forgot-password.component').then(m => m.ForgotPasswordComponent)
   },
@@ -121,6 +125,14 @@ export const routes: Routes = [
       {
         path: 'map',
         loadComponent: () => import('./features/map/asset-map.component').then(m => m.AssetMapComponent)
+      },
+      {
+        path: 'org/:id/boundary',
+        loadComponent: () => import('./features/map/boundary-editor.component').then(m => m.BoundaryEditorComponent)
+      },
+      {
+        path: 'sync-conflicts',
+        loadComponent: () => import('./features/sync/sync-conflicts.component').then(m => m.SyncConflictsComponent)
       },
       {
         path: 'depreciation',

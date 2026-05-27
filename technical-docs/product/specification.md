@@ -14,9 +14,9 @@
 
 ## 1. Context & Product Vision
 
-EquiTrack is a fixed-asset lifecycle and depreciation platform whose product thesis is **independent auditability**: every state change to a physical asset — acquisition, custody transfer, revaluation, depreciation, disposal — is captured as an immutable, replayable event traceable to a named individual, a place in the organisational tree, and a moment in time. The platform serves three market segments under a single deployment: Rwandan public-sector ministries (MINAGRI, MINALOC, …) reporting against **IPSAS**; international NGOs (UN agencies, IFAD, …) reporting against donor grants and **IFRS**; and private corporates (MTN, Airtel, Bralirwa, …) reporting against statutory accounts and internal audit.
+EquiTrack is a fixed-asset lifecycle and depreciation platform whose product thesis is **independent auditability**: every state change to a physical asset — acquisition, custody transfer, revaluation, depreciation, disposal — is captured as an immutable, replayable event traceable to a named individual, a place in the organisational tree, and a moment in time. The platform serves three market segments under a single deployment: Rwandan public-sector ministries (MINAGRI, MINALOC, …) reporting against **International Public Sector Accounting Standards (IPSAS)**; international Non-Governmental Organizations (NGOs) (UN agencies, IFAD, …) reporting against donor grants and **International Financial Reporting Standards (IFRS)**; and private corporates (MTN, Airtel, Bralirwa, …) reporting against statutory accounts and internal audit.
 
-This document is the product source-of-truth: **what** EquiTrack must do, for **whom**, and **under what rules**. It deliberately stops at the boundary defined by [architecture-blueprint.md §1](../architecture/blueprint.md): software architecture, runtime topology, and operational concerns live there, and are referenced — not restated — here. Multi-tenant hierarchy, dynamic asset schemas, RBAC scoping, geospatial, object storage, and the offline-sync contract live in [hierarchy-and-multitenancy.md](../architecture/multitenancy.md) and are likewise referenced.
+This document is the product source-of-truth: **what** EquiTrack must do, for **whom**, and **under what rules**. It deliberately stops at the boundary defined by [architecture-blueprint.md §1](../architecture/blueprint.md): software architecture, runtime topology, and operational concerns live there, and are referenced — not restated — here. Multi-tenant hierarchy, dynamic asset schemas, Role-Based Access Control (RBAC) scoping, geospatial, object storage, and the offline-sync contract live in [hierarchy-and-multitenancy.md](../architecture/multitenancy.md) and are likewise referenced.
 
 **Audience.** Product managers, finance officers, auditors, tenant administrators, backend and frontend engineers, QA, and customer-success staff onboarding a new tenant.
 
@@ -33,10 +33,10 @@ This document is the product source-of-truth: **what** EquiTrack must do, for **
 | --- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | P1  | Every custody change is traceable to a named individual and a node in the org tree within 1 click.          | Audit drill-down from asset → event → actor + scope reachable in ≤ 1 navigation step.            |
 | P2  | Tenants self-configure hierarchy depth and tier names without code change.                                  | Onboarding a tenant with N tiers (3 ≤ N ≤ 12) requires only `org_tier` rows (no deploy).         |
-| P3  | Tenants self-define asset shapes via versioned JSON Schema templates.                                       | A new asset class can be authored, published, and registered against — no service redeploy.      |
+| P3  | Tenants self-define asset shapes via versioned JavaScript Object Notation (JSON) Schema templates.          | A new asset class can be authored, published, and registered against — no service redeploy.      |
 | P4  | Periodic depreciation runs are **reproducible**: re-running with identical inputs yields identical outputs. | Golden-file test passes across releases; auditors can replay any historic run bit-for-bit.       |
 | P5  | A field officer can register assets and transfer custody offline and reconcile on reconnect.                | Push/pull round-trip succeeds with zero data loss for batches ≤ 500 ops/device.                  |
-| P6  | Auditor-grade compliance exports (IFRS / IPSAS disclosures, asset register, custody ledger) are one-click.  | Each named report in §10 generates within its target SLA from the UI.                            |
+| P6  | Auditor-grade compliance exports (IFRS / IPSAS disclosures, asset register, custody ledger) are one-click.  | Each named report in §10 generates within its target Service Level Agreement (SLA) from the User Interface (UI). |
 | P7  | Cross-tenant data leakage is structurally impossible.                                                       | Cross-tenant query in any service returns zero rows in integration tests; alarmed in production. |
 | P8  | The product is usable in English, French, and Kinyarwanda.                                                  | All operator-facing strings localised; date / number / currency formats per locale.              |
 
@@ -85,7 +85,7 @@ The four engineering roles named in [architecture-blueprint.md §7.1](../archite
 | **Depreciation Run** | A batch (scheduled or on-demand) that computes new book values across in-scope assets and emits `DepreciationRunCompleted`.                    |
 | **Audit Event**      | An append-only, schema-registered record of any state change, written to MongoDB via Kafka.                                                    |
 | **Disposal**         | The terminal lifecycle transition (sale, donation, write-off, scrap) requiring finance approval above threshold.                               |
-| **Scope**            | An `ltree` subtree path embedded in a user's JWT, defining which org nodes their role applies to (cascades to descendants).                    |
+| **Scope**            | A label tree (`ltree`) subtree path embedded in a user's JSON Web Token (JWT), defining which org nodes their role applies to (cascades to descendants). |
 
 
 ---
@@ -133,7 +133,7 @@ Event payload schemas are governed by the Schema Registry per [architecture-blue
 
 ### 6.1 Tenant onboarding & tier configuration
 
-**Actors.** Platform Admin, Org Administrator. **Preconditions.** Customer contract signed; IdP federation arranged.
+**Actors.** Platform Admin, Org Administrator. **Preconditions.** Customer contract signed; Identity Provider (IdP) federation arranged.
 
 1. Platform Admin creates the tenant (sector tag: `PUBLIC` / `NGO` / `PRIVATE`).
 2. Org Administrator (or Platform Admin on their behalf) defines `org_tier` rows: `(level, code, display_name, allow_skip)` for L1..LN — see canonical examples in [hierarchy-and-multitenancy.md §3.4](../architecture/multitenancy.md#34-three-tenants-three-depths-one-schema).
@@ -228,9 +228,9 @@ Each FR has: id, statement, related ADRs, status.
 
 | Id         | Requirement                                                                                                | ADR(s)  | Status    |
 | ---------- | ---------------------------------------------------------------------------------------------------------- | ------- | --------- |
-| FR-IDN-001 | Users authenticate via the tenant's IdP over OIDC; EquiTrack does not store passwords for federated users. | ADR-007 | `PLANNED` |
+| FR-IDN-001 | Users authenticate via the tenant's IdP over OpenID Connect (OIDC); EquiTrack does not store passwords for federated users. | Architectural Decision Record (ADR)-007 | `PLANNED` |
 | FR-IDN-002 | JWTs carry `tid`, `roles`, and `scopes` (ltree paths) and are re-validated at every backend service.       | ADR-007 | `PLANNED` |
-| FR-IDN-003 | Role assignments are `(user, role, scope_node)` tuples; revocation propagates within token TTL (≤ 15 min). | ADR-014 | `PLANNED` |
+| FR-IDN-003 | Role assignments are `(user, role, scope_node)` tuples; revocation propagates within token Time To Live (TTL) (≤ 15 min). | ADR-014 | `PLANNED` |
 
 
 ### Hierarchy (FR-HIE-xxx)
@@ -241,7 +241,7 @@ Each FR has: id, statement, related ADRs, status.
 | FR-HIE-001 | Each tenant declares 1..12 tiers in `org_tier`; depth is not hard-coded.                                     | ADR-019 | `PLANNED` |
 | FR-HIE-002 | Org node moves preserve the materialized `path` and update all descendants atomically.                       | ADR-012 | `PLANNED` |
 | FR-HIE-003 | Ragged trees are supported via `org_tier.allow_skip = true`.                                                 | ADR-019 | `PLANNED` |
-| FR-HIE-004 | Admin-boundary polygons (`org_node.boundary`) and asset points (`asset.location`) are queryable via PostGIS. | ADR-015 | `PLANNED` |
+| FR-HIE-004 | Admin-boundary polygons (`org_node.boundary`) and asset points (`asset.location`) are queryable via PostgreSQL Geographic Information System extension (PostGIS). | ADR-015 | `PLANNED` |
 
 
 ### Templates (FR-TPL-xxx)
@@ -263,8 +263,8 @@ Compressed for brevity — full IDs allocated in this scheme:
 - **FR-DEP-001..010** — supported methods (straight-line, declining balance, units-of-production, sum-of-years'-digits), policy versioning, fiscal-year handling, mid-period proration, on-demand reproducibility.
 - **FR-AUD-001..006** — append-only writes, time-travel queries, Merkle anchoring, export streaming, retention.
 - **FR-RPT-001..008** — named reports per §10, formats, scheduled vs. on-demand, e-mail / SFTP delivery.
-- **FR-SYN-001..006** — push/pull endpoints, idempotency, LWW conflict resolution, pending attachments reconciliation.
-- **FR-STG-001..004** — pre-signed PUT/GET, per-bucket retention, WORM for audit anchors.
+- **FR-SYN-001..006** — push/pull endpoints, idempotency, Last-Writer-Wins (LWW) conflict resolution, pending attachments reconciliation.
+- **FR-STG-001..004** — pre-signed PUT/GET, per-bucket retention, Write Once Read Many (WORM) for audit anchors.
 
 ---
 
@@ -371,21 +371,21 @@ All share the same code; differences live entirely in tenant configuration.
 | Concern            | Target                                                                                                                               |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Usability          | Primary tasks (register, transfer, dispose) complete in ≤ 5 clicks from the dashboard.                                               |
-| Accessibility      | WCAG 2.2 AA across the SPA; keyboard navigation, screen-reader labels, sufficient contrast.                                          |
+| Accessibility      | Web Content Accessibility Guidelines (WCAG) 2.2 AA across the Single-Page Application (SPA); keyboard navigation, screen-reader labels, sufficient contrast. |
 | Localisation       | English, French, Kinyarwanda; locale-correct date/number/currency formatting.                                                        |
-| Performance        | Edge p95 ≤ 300 ms reads, ≤ 800 ms writes (cross-ref [architecture-blueprint.md §7.2](../architecture/blueprint.md#72-reliability-sre)). |
+| Performance        | Edge 95th percentile (p95) ≤ 300 ms reads, ≤ 800 ms writes (cross-ref [architecture-blueprint.md §7.2](../architecture/blueprint.md#72-reliability-sre)). |
 | Availability       | Edge 99.99 % monthly per architecture §7.2; tenant-visible status page.                                                              |
 | Data residency     | Per-tenant region pinning (single region in v2; multi-region active-active in v3, see ADR-018 open).                                 |
-| Privacy            | PII fields encrypted at rest at the application layer; redacted in operational logs.                                                 |
+| Privacy            | Personally Identifiable Information (PII) fields encrypted at rest at the application layer; redacted in operational logs.           |
 | Audit immutability | Daily Merkle-root anchor; tenant-visible verification utility.                                                                       |
 | Recovery           | RTO 30 min, RPO 1 min for transactional stores; RPO 0 for the event backbone (architecture §7.2).                                    |
 
 
 ---
 
-## 13. API Surface (Public Contract)
+## 13. Application Programming Interface (API) Surface (Public Contract)
 
-Versioned at the URI (`/api/v1/...`). The gateway is the only externally reachable surface; per-service OpenAPI documents are the authoritative contract — this is the index.
+Versioned at the Uniform Resource Identifier (URI) (`/api/v1/...`). The gateway is the only externally reachable surface; per-service OpenAPI documents are the authoritative contract — this is the index.
 
 
 | Domain       | Path prefix                       | Methods                         | Required role (any of)                    |
@@ -436,7 +436,7 @@ Per-journey acceptance checklists are exit criteria for each release.
 
 - Tenant model + row-level isolation (`tid` propagation)
 - Variable-depth `org_tier` + `org_node`
-- Dynamic asset templates (JSON Schema + JSONB)
+- Dynamic asset templates (JSON Schema + JSON Binary — JSONB)
 - Cascading RBAC + `FINANCE_OFFICER` role
 - PostGIS for assets and admin boundaries
 - MinIO platform object store + pre-signed-URL flow

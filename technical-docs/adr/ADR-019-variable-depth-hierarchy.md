@@ -1,4 +1,4 @@
-# ADR-019 — Per-Tenant Variable-Depth Hierarchy via `org_tier`
+# Architectural Decision Record (ADR)-019 — Per-Tenant Variable-Depth Hierarchy via `org_tier`
 
 | Field    | Value     |
 | -------- | --------- |
@@ -13,7 +13,7 @@ The platform's market spans organisations whose hierarchies differ not just in t
 - MINAGRI (Rwandan public sector) needs **6** tiers — National / Province / District / Sector / Cell / Village.
 - MTN Rwanda (private) needs **3** — Corporate / Branch / Retail Point.
 - Airtel Africa (private, multi-country) needs **10** — Group / Country / Region / Zone / Circle / Cluster / Town / Site / Tower / SIM-agent.
-- An NGO might want 4 — Global HQ / Country Office / Program / Implementing Partner.
+- A Non-Governmental Organization (NGO) might want 4 — Global Headquarters (HQ) / Country Office / Program / Implementing Partner.
 
 Treating depth as a platform constant (even if the constant is "six, like Rwanda") forces every tenant into a foreign shape and is a market-blocking choice.
 

@@ -2,6 +2,10 @@ server:
   port: 18080
 
 spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
   cloud:
     gateway:
       server:
@@ -9,6 +13,13 @@ spring:
           discovery:
             locator:
               enabled: false
+          default-filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@tenantKeyResolver}"
+                redis-rate-limiter.replenishRate: ${RATE_LIMIT_REPLENISH:50}
+                redis-rate-limiter.burstCapacity: ${RATE_LIMIT_BURST:100}
+                redis-rate-limiter.requestedTokens: 1
           routes:
             - id: auth
               uri: ${AUTH_SERVICE_URI:http://localhost:18081}
@@ -36,10 +47,24 @@ spring:
                 - StripPrefix=2
 
 equitrack:
+  cors:
+    allowed-origins: ${EQUITRACK_CORS_ORIGINS:http://localhost:4200}
+
+equitrack:
   jwt:
-    secret: ${EQUITRACK_JWT_SECRET:dev-secret-please-replace-this-must-be-at-least-256-bits-long-xx}
+    jwks-uri: ${EQUITRACK_JWKS_URI:http://localhost:18081/.well-known/jwks.json}
+    jwks-cache-minutes: ${EQUITRACK_JWKS_CACHE_MINUTES:10}
 
 management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,ping
+        liveness:
+          include: livenessState
   endpoints:
     web:
       exposure:

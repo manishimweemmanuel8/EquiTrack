@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Shared JSON log layout. Each service's logback-spring.xml includes this and
+  selects the JSON appender via the `json-logs` profile (default in containers).
+  MDC carries tenant_id + trace_id + span_id; populated by the TenantFilter
+  and OpenTelemetry MDC instrumentation respectively.
+-->
+<included>
+  <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+      <includeMdcKeyName>tenant_id</includeMdcKeyName>
+      <includeMdcKeyName>trace_id</includeMdcKeyName>
+      <includeMdcKeyName>span_id</includeMdcKeyName>
+      <includeMdcKeyName>user_id</includeMdcKeyName>
+      <customFields>{"service":"${spring.application.name:-equitrack}"}</customFields>
+    </encoder>
+  </appender>
+</included>

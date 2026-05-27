@@ -1,6 +1,6 @@
 # Deployment
 
-EquiTrack is **Docker-Compose-native**. One declarative stack file describes both infrastructure and applications. There is no Kubernetes, no Helm, no Argo. This is intentional — see [ADR-001](../adr/ADR-001-database-per-service.md) for the broader topology rationale.
+EquiTrack is **Docker-Compose-native**. One declarative stack file describes both infrastructure and applications. There is no Kubernetes, no Helm, no Argo. This is intentional — see [Architectural Decision Record (ADR)-001](../adr/ADR-001-database-per-service.md) for the broader topology rationale.
 
 | Environment | Compose file(s)                                     | Notes                                              |
 | ----------- | --------------------------------------------------- | -------------------------------------------------- |
@@ -91,8 +91,8 @@ Tag-and-push to your registry, then update the image tags in `.env` consumed by 
 
 | Source     | What lives there                                | How services read it                              |
 | ---------- | ----------------------------------------------- | ------------------------------------------------- |
-| Consul     | Non-secret config (feature flags, URLs, ports)  | `bootstrap.yml` per service                       |
-| Vault      | Secrets (DB creds, JWT signing keys, MinIO STS) | `bootstrap.yml` + Vault Spring Cloud integration  |
+| Consul     | Non-secret config (feature flags, Uniform Resource Locators — URLs, ports) | `bootstrap.yml` per service           |
+| Vault      | Secrets (Database (DB) creds, JSON Web Token (JWT) signing keys, MinIO Security Token Service — STS) | `bootstrap.yml` + Vault Spring Cloud integration  |
 | `.env`     | Image tags, host ports, environment name        | Docker Compose substitution                       |
 | Compose    | Topology, resource limits, healthchecks         | `docker-compose*.yml`                             |
 

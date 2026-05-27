@@ -17,6 +17,15 @@ spring:
         spring.json.value.default.type: rw.equitrack.audit.consumer.LifecycleEventPayload
 
 management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,ping
+        liveness:
+          include: livenessState
   endpoints:
     web:
       exposure:
