@@ -33,7 +33,7 @@ RUN mvn -B -pl :${MODULE} -am package -DskipTests \
  && cp ${MODULE}/target/${MODULE}-*.jar /workspace/app.jar
 
 # --- OTel Java agent download ---
-FROM curlimages/curl:8.10.1 AS otel
+FROM curlimages/curl:8.20.0 AS otel
 ARG OTEL_AGENT_VERSION
 RUN curl -fsSL -o /tmp/opentelemetry-javaagent.jar \
     https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v${OTEL_AGENT_VERSION}/opentelemetry-javaagent.jar
