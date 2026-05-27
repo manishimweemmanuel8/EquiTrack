@@ -1,6 +1,6 @@
 # Build the Angular UI and serve it with nginx.
 #   docker build -f deploy/docker/ui.Dockerfile -t equitrack/asset-management-ui:dev .
-FROM node:20-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /workspace
 COPY asset-management-ui/package*.json ./
 RUN npm ci --legacy-peer-deps
