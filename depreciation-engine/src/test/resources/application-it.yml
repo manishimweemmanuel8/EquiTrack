@@ -1,0 +1,17 @@
+spring:
+  cloud:
+    consul: { enabled: false, config: { enabled: false }, discovery: { enabled: false } }
+    vault: { enabled: false }
+  autoconfigure:
+    exclude: []
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate.default_schema: depreciation
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    schemas: depreciation
+    default-schema: depreciation

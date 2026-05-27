@@ -10,6 +10,12 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+    properties:
+      hibernate.default_schema: depreciation
+  flyway:
+    enabled: true
+    schemas: depreciation
+    baseline-on-migrate: true
   cloud:
     openfeign:
       client:
@@ -30,6 +36,9 @@ resilience4j:
       default:
         max-attempts: 3
         wait-duration: 500ms
+
+asset-core:
+  base-url: ${ASSET_CORE_SERVICE_URL:http://localhost:18082}
 
 management:
   endpoints:
