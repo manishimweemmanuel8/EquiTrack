@@ -2,3 +2,7 @@ spring:
   cloud:
     consul: { enabled: false, config: { enabled: false }, discovery: { enabled: false } }
     vault: { enabled: false }
+
+equitrack:
+  jwt:
+    secret: test-secret-test-secret-test-secret-test-secret-32bytes-min!!
