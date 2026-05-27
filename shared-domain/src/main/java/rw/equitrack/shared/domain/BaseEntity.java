@@ -4,6 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.Id;
 import jakarta.persistence.MappedSuperclass;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.Setter;
@@ -35,4 +36,11 @@ public abstract class BaseEntity {
 	@Version
 	@Column(nullable = false)
 	private Long version;
+
+	@PrePersist
+	void assignIdIfMissing() {
+		if (id == null) {
+			id = UUID.randomUUID();
+		}
+	}
 }

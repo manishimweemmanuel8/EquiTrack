@@ -25,6 +25,10 @@ public final class TenantContext {
 		return id;
 	}
 
+	public static UUID getOrNull() {
+		return CURRENT.get();
+	}
+
 	public static void clear() {
 		CURRENT.remove();
 	}
