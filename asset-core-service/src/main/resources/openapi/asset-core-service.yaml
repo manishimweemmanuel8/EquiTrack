@@ -1,0 +1,118 @@
+openapi: 3.0.3
+info:
+  title: asset-core-service
+  description: Asset templates (versioned JSON Schema, ADR-013) + asset registration.
+  version: 0.2.0
+servers:
+  - url: /
+paths:
+  /asset-templates:
+    post:
+      summary: Publish a new template version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishTemplateRequest'
+      responses:
+        '201':
+          description: Published
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateResponse' }
+    get:
+      summary: List all template versions (newest first per code)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TemplateResponse' }
+  /asset-templates/{code}/latest:
+    get:
+      summary: Get latest published template for a code (used by UI dynamic form)
+      parameters:
+        - { in: path, name: code, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateResponse' }
+        '404': { description: Not found }
+  /assets:
+    post:
+      summary: Register an asset against an org_node using the active template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAssetRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssetResponse' }
+        '400': { description: org_node not found or cross-tenant }
+        '422': { description: Schema validation failed }
+    get:
+      summary: List assets under an org_node
+      parameters:
+        - { in: query, name: orgNodeId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: page,      schema: { type: integer, default: 0 } }
+        - { in: query, name: size,      schema: { type: integer, default: 50 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AssetResponse' }
+  /assets/{id}:
+    get:
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssetResponse' }
+        '404': { description: Not found }
+components:
+  schemas:
+    PublishTemplateRequest:
+      type: object
+      required: [code, jsonSchema]
+      properties:
+        code:       { type: string, example: vehicle }
+        jsonSchema: { type: object, description: JSON Schema (Draft 2020-12) }
+    TemplateResponse:
+      type: object
+      properties:
+        id:          { type: string, format: uuid }
+        code:        { type: string }
+        version:     { type: integer }
+        jsonSchema:  { type: object }
+        publishedAt: { type: string, format: date-time, nullable: true }
+    CreateAssetRequest:
+      type: object
+      required: [orgNodeId, templateCode, attributes]
+      properties:
+        orgNodeId:    { type: string, format: uuid }
+        templateCode: { type: string }
+        attributes:   { type: object }
+    AssetResponse:
+      type: object
+      properties:
+        id:               { type: string, format: uuid }
+        orgNodeId:        { type: string, format: uuid }
+        templateId:       { type: string, format: uuid }
+        templateVersion:  { type: integer }
+        attributes:       { type: object }
+        lifecycleStatus:  { type: string, enum: [DRAFT, REGISTERED] }

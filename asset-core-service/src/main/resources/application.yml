@@ -2,6 +2,10 @@ server:
   port: 18082
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 50MB
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:equitrack}
     username: ${POSTGRES_USER:equitrack}
@@ -30,6 +34,10 @@ spring:
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
         spring.json.trusted.packages: 'rw.equitrack.*'
+
+media:
+  service:
+    url: ${MEDIA_SERVICE_URL:http://localhost:18086}
 
 management:
   endpoints:
