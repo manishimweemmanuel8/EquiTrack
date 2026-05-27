@@ -1,0 +1,31 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    deployment: equitrack-dev
+
+scrape_configs:
+  # OTel Collector's Prometheus exposition (application metrics arrive via OTLP)
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector:8889"]
+
+  # Prometheus self-scrape
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Direct Actuator scrapes (services also expose /actuator/prometheus natively)
+  - job_name: equitrack-services
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - "gateway-service:8080"
+          - "auth-service:8080"
+          - "organization-service:8080"
+          - "asset-core-service:8080"
+          - "asset-audit-service:8080"
+          - "depreciation-engine:8080"
+          - "media-service:8080"
+        labels:
+          stack: equitrack

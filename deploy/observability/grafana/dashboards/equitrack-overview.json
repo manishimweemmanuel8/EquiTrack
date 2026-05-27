@@ -1,0 +1,211 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "type": "row",
+      "title": "Service health",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 },
+      "id": 100
+    },
+    {
+      "type": "stat",
+      "title": "Services UP",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 1, "w": 6, "h": 4 },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "count(up{job=\"equitrack-services\"} == 1)",
+          "refId": "A",
+          "legendFormat": "up"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          },
+          "unit": "short"
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "graphMode": "area" }
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP request rate (per service)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 6, "y": 1, "w": 18, "h": 8 },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "sum by (job) (rate(http_server_requests_seconds_count{job=\"equitrack-services\"}[5m]))",
+          "refId": "A",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps" } }
+    },
+    {
+      "type": "row",
+      "title": "Latency",
+      "gridPos": { "x": 0, "y": 9, "w": 24, "h": 1 },
+      "id": 101
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP p95 latency (per service)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 10, "w": 12, "h": 8 },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (job, le) (rate(http_server_requests_seconds_bucket{job=\"equitrack-services\"}[5m])))",
+          "refId": "A",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP p99 latency (per service)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 10, "w": 12, "h": 8 },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.99, sum by (job, le) (rate(http_server_requests_seconds_bucket{job=\"equitrack-services\"}[5m])))",
+          "refId": "A",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "type": "row",
+      "title": "JVM",
+      "gridPos": { "x": 0, "y": 18, "w": 24, "h": 1 },
+      "id": 102
+    },
+    {
+      "type": "timeseries",
+      "title": "JVM heap used (per service)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 19, "w": 12, "h": 8 },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "sum by (job) (jvm_memory_used_bytes{job=\"equitrack-services\",area=\"heap\"})",
+          "refId": "A",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "GC pause time",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 19, "w": 12, "h": 8 },
+      "id": 6,
+      "targets": [
+        {
+          "expr": "rate(jvm_gc_pause_seconds_sum{job=\"equitrack-services\"}[5m])",
+          "refId": "A",
+          "legendFormat": "{{job}} {{action}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "type": "row",
+      "title": "Kafka",
+      "gridPos": { "x": 0, "y": 27, "w": 24, "h": 1 },
+      "id": 103
+    },
+    {
+      "type": "timeseries",
+      "title": "Kafka consumer lag (per group)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 28, "w": 24, "h": 8 },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "sum by (client_id, topic) (kafka_consumer_fetch_manager_records_lag{job=\"equitrack-services\"})",
+          "refId": "A",
+          "legendFormat": "{{client_id}} / {{topic}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" } }
+    },
+    {
+      "type": "row",
+      "title": "Database",
+      "gridPos": { "x": 0, "y": 36, "w": 24, "h": 1 },
+      "id": 104
+    },
+    {
+      "type": "timeseries",
+      "title": "HikariCP active connections",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 37, "w": 12, "h": 8 },
+      "id": 8,
+      "targets": [
+        {
+          "expr": "hikaricp_connections_active{job=\"equitrack-services\"}",
+          "refId": "A",
+          "legendFormat": "{{job}} {{pool}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Resilience4j circuit-breaker state",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 37, "w": 12, "h": 8 },
+      "id": 9,
+      "targets": [
+        {
+          "expr": "resilience4j_circuitbreaker_state{job=\"equitrack-services\"}",
+          "refId": "A",
+          "legendFormat": "{{job}} {{name}} {{state}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" } }
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["equitrack", "overview"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "EquiTrack — Service Overview",
+  "uid": "equitrack-overview",
+  "version": 1,
+  "weekStart": ""
+}
