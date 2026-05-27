@@ -43,7 +43,7 @@
              by default so CI is green during ramp-up; enable with -Dcoverage.gate.enabled=true. -->
         <coverage.gate.enabled>false</coverage.gate.enabled>
         <coverage.gate.line>0.70</coverage.gate.line>
-        <sonar-maven-plugin.version>5.0.0.4389</sonar-maven-plugin.version>
+        <sonar-maven-plugin.version>5.7.0.6970</sonar-maven-plugin.version>
 
         <!-- SonarQube project-wide settings -->
         <sonar.projectKey>equitrack</sonar.projectKey>
