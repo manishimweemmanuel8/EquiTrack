@@ -49,8 +49,6 @@ spring:
 equitrack:
   cors:
     allowed-origins: ${EQUITRACK_CORS_ORIGINS:http://localhost:4200}
-
-equitrack:
   jwt:
     jwks-uri: ${EQUITRACK_JWKS_URI:http://localhost:18081/.well-known/jwks.json}
     jwks-cache-minutes: ${EQUITRACK_JWKS_CACHE_MINUTES:10}
@@ -60,6 +58,8 @@ management:
     health:
       probes:
         enabled: true
+      validate-group-membership: false
+      show-details: when-authorized
       group:
         readiness:
           include: readinessState,db,ping
@@ -69,6 +69,3 @@ management:
     web:
       exposure:
         include: health,info,prometheus,gateway
-  endpoint:
-    health:
-      show-details: when-authorized
