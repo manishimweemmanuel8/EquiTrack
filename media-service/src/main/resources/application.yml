@@ -1,0 +1,24 @@
+server:
+  port: 18086
+
+spring:
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 50MB
+
+minio:
+  endpoint: ${MINIO_ENDPOINT:http://localhost:19010}
+  access-key: ${MINIO_ACCESS_KEY:equitrack}
+  secret-key: ${MINIO_SECRET_KEY:equitrack-dev-secret}
+  bucket-prefix: ${MINIO_BUCKET_PREFIX:}
+  vault-enabled: ${MINIO_VAULT_ENABLED:false}
+  vault:
+    credential-path: ${MINIO_VAULT_CREDENTIAL_PATH:aws/creds/media-service-s3}
+    refresh-check-ms: ${MINIO_VAULT_REFRESH_CHECK_MS:60000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
