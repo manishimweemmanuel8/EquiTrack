@@ -1,8 +1,10 @@
 -- Organization service: tenants + variable-depth ltree hierarchy.
 -- ADR-012 (ltree), ADR-017 (organization-service), ADR-019 (variable-depth hierarchy).
 
-CREATE EXTENSION IF NOT EXISTS ltree;
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+-- Extensions live in public so types like ltree resolve without schema qualification
+-- from any session's default search_path.
+CREATE EXTENSION IF NOT EXISTS ltree WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;
 
 CREATE TABLE organization.tenant (
     id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
