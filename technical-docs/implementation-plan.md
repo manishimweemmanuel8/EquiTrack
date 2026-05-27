@@ -3,7 +3,7 @@
 > Living document. Update at the end of every sprint (and on any mid-sprint scope change). Source of the agile roadmap is the approved plan at `~/.claude/plans/first-resolve-the-gaps-unified-deer.md`; that file is the *why*, this one is the *what's done / what's next*.
 
 **Cadence:** 2-week sprints. Every sprint ends with a deployable, demoable slice.
-**Definition of Done (per feature):** Flyway migration · JPA entity + `@Filter("tenantFilter")` · REST controller + OpenAPI updated · integration test (happy path + cross-tenant isolation + auth scope) · UI verified in browser against `docker compose up` · Kustomize manifests updated · demo recorded · product-spec acceptance criteria ticked.
+**Definition of Done (per feature):** Flyway migration · JPA entity + `@Filter("tenantFilter")` · REST controller + OpenAPI updated · integration test (happy path + cross-tenant isolation + auth scope) · UI verified in browser against `docker compose up` · [docker-compose.yml](../docker-compose.yml) updated if a new service/dependency is introduced · demo recorded · product-spec acceptance criteria ticked.
 
 ---
 
@@ -23,12 +23,12 @@
   - [x] [auth-service V1](../auth-service/src/main/resources/db/migration/V1__init_identity_and_rbac.sql) — `app_user`, `role`, `user_role_scope` (ltree `scope_root` for ADR-014).
   - [x] [asset-core-service V1](../asset-core-service/src/main/resources/db/migration/V1__baseline.sql) — extension baseline only.
   - [x] [depreciation-engine V1](../depreciation-engine/src/main/resources/db/migration/V1__baseline.sql) — extension baseline only.
-- [x] Add MinIO (ADR-018) to [docker-compose.yml](../docker-compose.yml) and [deploy/k8s/base/infra/minio.yaml](../deploy/k8s/base/infra/minio.yaml). Keycloak also added to compose.
+- [x] Add MinIO (ADR-018) to [docker-compose.yml](../docker-compose.yml). Keycloak also added to compose.
 - [x] Establish [technical-docs/contracts/openapi/](contracts/openapi/) — one stub per service.
 - [x] Establish [technical-docs/contracts/events/](contracts/events/) — JSON Schemas for `asset.lifecycle.events.v1`, `organization.events.v1`, `auth.user.events.v1`.
 - [x] Add `shared-domain` Maven module — [BaseEntity](../shared-domain/src/main/java/rw/equitrack/shared/domain/BaseEntity.java), [TenantAwareEntity](../shared-domain/src/main/java/rw/equitrack/shared/domain/TenantAwareEntity.java) (with `@FilterDef("tenantFilter")`), [TenantContext](../shared-domain/src/main/java/rw/equitrack/shared/tenant/TenantContext.java).
 - [x] CI no-zero-tests gate in [monorepo-ci-pipeline.yml](../.github/workflows/monorepo-ci-pipeline.yml); new path filters + matrix entries for `organization-service` and `shared-domain`.
-- [x] Backfill ADRs [001](adr/ADR-001-database-per-service.md)–[011](adr/ADR-011-signed-images.md); index updated.
+- [x] Backfill ADRs [001](adr/ADR-001-database-per-service.md)–[010](adr/ADR-010-schema-registry.md); index updated. (ADR-004 / 008 / 011 removed when the platform standardised on Docker Compose.)
 - [x] Side-effect fix: add per-service `src/test/resources/{application,bootstrap}.yml` disabling Consul/Vault so `contextLoads` runs without external infra. **All 9 reactor modules build green.**
 
 **Verification recorded:** `docker compose config -q` ✓ · `mvn verify` ✓ (6 tests passed) · `ng build` ✓ · all V1 migrations applied against Postgres 17 ✓.
@@ -37,45 +37,49 @@
 
 ## Sprint 1 — Auth + Org Hierarchy Browse  *(first releasable slice)*
 
-**Goal:** A tenant admin logs in via OIDC, sees their org tree, and adds/edits users. Cross-tenant isolation proven.
+**Window:** completed 2026-05-22. **Outcome:** vertical slice green end-to-end — tenant admin signs in, browses their org tree, provisions a user; cross-tenant isolation enforced at SQL layer (Hibernate `tenantFilter`) and proven by IT.
+
+> Scope change 2026-05-22: real Keycloak OIDC redirect deferred to Sprint 2; Sprint 1 ships a dev-mode `/token` endpoint that accepts a verified Keycloak `sub` in the request body. Keycloak realm export is committed for the redirect flow to land against without further design work.
 
 ### organization-service
-- [ ] JPA entities: `Tenant`, `OrgTier`, `OrgNode` (extends `TenantAwareEntity` where applicable).
-- [ ] Repositories with `@Filter("tenantFilter")` activated by `TenantContext`.
-- [ ] Endpoints (update [openapi/organization-service.yaml](contracts/openapi/organization-service.yaml)):
-  - [ ] `POST /tenants` · `GET /tenants/{id}`
-  - [ ] `POST /tenants/{id}/tiers` (configure tier definitions per ADR-019)
-  - [ ] `POST /org-nodes` (create child under parent; computes ltree path)
-  - [ ] `PATCH /org-nodes/{id}/move` (rewrite descendant subtree atomically per ADR-012)
-  - [ ] `GET /org-nodes?root={path}` (subtree query using ltree `<@`)
-- [ ] Emit `organization.events.v1` on tenant/tier/node mutations (direct Kafka producer; outbox in Sprint 9).
+- [x] JPA entities: `Tenant`, `OrgTier`, `OrgNode` (extends `TenantAwareEntity` where applicable).
+- [x] Repositories with `@Filter("tenantFilter")` activated by `TenantContext` (via `HibernateTenantFilterAspect` so the filter lands on the same Session as `@Transactional` controller methods).
+- [x] Endpoints (updated in [openapi/organization-service.yaml](contracts/openapi/organization-service.yaml)):
+  - [x] `POST /tenants` · `GET /tenants/{id}`
+  - [x] `POST /tenants/{id}/tiers` (ADR-019)
+  - [x] `POST /org-nodes` (computes ltree path from parent)
+  - [x] `PATCH /org-nodes/{id}/move` (atomic descendant rewrite per ADR-012)
+  - [x] `GET /org-nodes?root={path}` (subtree query using ltree `<@`)
+- [x] Emits `organization.events.v1` via direct `KafkaTemplate` (outbox deferred to Sprint 9).
 
 ### auth-service
-- [ ] Keycloak realm + client config (committed under `deploy/keycloak/realm-export.json`).
-- [ ] JPA entities: `AppUser`, `Role`, `UserRoleScope`.
-- [ ] JWT issuance: exchange Keycloak token → EquiTrack JWT embedding `tenant_id` + `scope_roots[]` (ADR-014).
-- [ ] Endpoints (update [openapi/auth-service.yaml](contracts/openapi/auth-service.yaml)):
-  - [ ] `POST /token` · `GET /me`
-  - [ ] `POST /users` · `POST /users/{id}/grants`
-- [ ] Emit `auth.user.events.v1` on provision/grant changes.
+- [x] Keycloak realm + client config — [deploy/keycloak/realm-export.json](../deploy/keycloak/realm-export.json).
+- [x] JPA entities: `AppUser`, `Role`, `UserRoleScope`.
+- [x] EquiTrack JWT issuance (HS256, shared secret) embedding `tenant_id` + `scope_roots[]` (ADR-014). RS256 + Vault PKI deferred to Sprint 9+.
+- [x] Endpoints (updated in [openapi/auth-service.yaml](contracts/openapi/auth-service.yaml)): `POST /token` · `GET /me` · `POST /users` · `POST /users/{id}/grants`.
+- [x] Emits `auth.user.events.v1` on user provisioning + grant changes.
 
 ### gateway-service
-- [ ] JWT validation via Keycloak JWKS (cached).
-- [ ] Propagate `X-Tenant-Id` header downstream from validated claim.
-- [ ] Routes for `auth-service` and `organization-service`.
+- [x] JWT validation via shared HS256 secret (JWKS-based RS256 deferred to Sprint 9+).
+- [x] Propagates `X-Tenant-Id` (and `X-User-Id`) header downstream from validated claim.
+- [x] Routes for `auth-service` (`/api/auth/**`) and `organization-service` (`/api/org/**`) defined programmatically in [RouteConfig](../gateway-service/src/main/java/rw/equitrack/gateway/config/RouteConfig.java) for cross-version stability.
 
 ### asset-management-ui
-- [ ] OIDC PKCE login flow.
-- [ ] Org tree view (ng-zorro or PrimeNG tree component).
-- [ ] User list per node + add/edit user form.
+- [x] Dev-mode login → calls `/api/auth/token` and stores EquiTrack JWT in localStorage.
+- [x] Org tree view (recursive native template; ng-zorro deferred — not on the critical path).
+- [x] User provisioning form per selected node.
+- [x] HTTP interceptor adds `Authorization: Bearer` to all `/api/**` requests except `/token`.
+- [x] `authGuard` redirects unauthenticated users to `/login`.
 
 ### Tests (mandatory)
-- [ ] Cross-tenant query isolation test — tenant A token MUST NOT see tenant B's nodes. **Critical.**
-- [ ] ltree subtree query test (`@>` / `<@`).
-- [ ] JWT scope_root check test (user with grant on `rw.kigali` cannot read `rw.huye`).
+- [x] **Cross-tenant query isolation** — `OrgHierarchyTests.cross_tenant_filter_hides_other_tenants_data`.
+- [x] **ltree subtree query** — `OrgHierarchyTests.ltree_subtree_query_returns_only_descendants`.
+- [x] **Atomic move** — `OrgHierarchyTests.move_subtree_rewrites_all_descendant_paths_atomically`.
+- [x] **Scope-root enforcement** — `AuthFlowTests.scope_root_enforcement_rejects_out_of_scope_path` (cascading-RBAC pure function).
+- [x] **Gateway JWT** — `GatewayJwtTests` (401 on missing/invalid token, `X-Tenant-Id` propagated on valid).
 
 ### Demo script
-- [ ] Seed two tenants via SQL → log in as each → confirm each sees only their tree.
+- [x] [technical-docs/demos/sprint-1-demo.md](demos/sprint-1-demo.md) — seed two tenants, mint two tokens, browser side-by-side comparison, cross-tenant curl gate.
 
 ---
 
@@ -153,7 +157,7 @@
 - [ ] Schema Registry adoption (ADR-010).
 - [ ] Rate limiting in gateway.
 - [ ] i18n (3 locales: en, fr, rw).
-- [ ] HPA tuning; Argo CD bootstrap (ADR-004); cosign/SBOM admission (ADR-011); Istio strict mTLS (ADR-008); OpenTelemetry agent (ADR-009).
+- [~] Production compose overrides (`docker-compose.prod.yml`) with resource limits, healthchecks, and `restart: unless-stopped`; SBOM generation on image build; OpenTelemetry agent wiring (ADR-009).
 
 ---
 

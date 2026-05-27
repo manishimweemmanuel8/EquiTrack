@@ -1,22 +1,141 @@
 openapi: 3.1.0
 info:
   title: auth-service
-  version: 0.1.0
+  version: 0.2.0
   description: |
-    Identity, RBAC grant management, and JWT issuance for EquiTrack.
-    JWTs embed tenant_id and scope_roots[] (ADR-014).
+    Identity, EquiTrack JWT issuance, and cascading RBAC scope grants.
+    Sprint 1: HS256 internal JWTs embedding tenant_id + scope_roots (ADR-014).
+    Keycloak token exchange is stubbed; client supplies verified Keycloak claims
+    in the request body until the resource-server filter lands.
 servers:
   - url: http://localhost:18081
 paths:
   /actuator/health:
     get:
-      summary: Liveness/readiness probe
+      summary: Liveness/readiness
+      responses:
+        '200': { description: OK }
+
+  /token:
+    post:
+      summary: Exchange verified Keycloak identity for an EquiTrack JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenRequest' }
       responses:
         '200':
-          description: OK
-# Sprint 1 endpoints (to be added):
-#   POST /token            — exchange Keycloak code → EquiTrack JWT (scopes resolved)
-#   GET  /me               — current user + effective scopes
-#   POST /users            — provision user into tenant
-#   POST /users/{id}/grants — assign role + scope_root
-components: {}
+          description: Signed JWT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+
+  /me:
+    get:
+      summary: Decode the bearer EquiTrack JWT and return claims
+      parameters:
+        - in: header
+          name: Authorization
+          required: true
+          schema: { type: string, example: 'Bearer eyJhbGciOi...' }
+      responses:
+        '200':
+          description: Claims
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeResponse' }
+        '401': { description: Missing or invalid token }
+
+  /users:
+    post:
+      summary: Provision an AppUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserResponse' }
+
+  /users/{id}/grants:
+    post:
+      summary: Add a role + ltree scope_root grant to a user
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateGrantRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GrantResponse' }
+        '404': { description: User not found }
+
+components:
+  schemas:
+    TokenRequest:
+      type: object
+      required: [keycloakSub, email, displayName, tenantId]
+      properties:
+        keycloakSub: { type: string }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        tenantId: { type: string, format: uuid }
+    TokenResponse:
+      type: object
+      properties:
+        token: { type: string }
+        type: { type: string, enum: [Bearer] }
+        expiresInSeconds: { type: integer }
+    MeResponse:
+      type: object
+      properties:
+        userId: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        email: { type: string }
+        roles:
+          type: array
+          items: { type: string }
+        scopeRoots:
+          type: array
+          items: { type: string, example: 'rw.kigali' }
+    CreateUserRequest:
+      type: object
+      required: [externalSub, email, displayName, tenantId]
+      properties:
+        externalSub: { type: string }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        tenantId: { type: string, format: uuid }
+    UserResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        email: { type: string }
+        displayName: { type: string }
+    CreateGrantRequest:
+      type: object
+      required: [roleId, scopeRoot]
+      properties:
+        roleId: { type: string, format: uuid }
+        scopeRoot: { type: string, example: 'rw.kigali' }
+    GrantResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        roleId: { type: string, format: uuid }
+        scopeRoot: { type: string }

@@ -16,7 +16,7 @@ EquiTrack is a fixed-asset lifecycle and depreciation platform for organisations
 
 This document defines the **software architecture** of EquiTrack: how the system is decomposed, how components communicate, how data flows, how it is deployed, observed, and operated, and how non-functional properties (security, reliability, scalability, observability) are achieved. Product requirements, accounting policy, and UX specifications are intentionally out of scope and live in [product-specification.md](product-specification.md).
 
-The platform is designed to the same engineering bar used by hyperscale, internet-scale services: full microservices, **Kubernetes-native orchestration**, **dedicated datastore per service** (no shared schemas, no shared clusters), event-driven decoupling, zero-trust security, and first-class observability. Docker Compose remains only as a developer-laptop convenience; the canonical deployment target is **Kubernetes**.
+The platform is designed to the same engineering bar used by hyperscale, internet-scale services: full microservices, **Docker-Compose-native orchestration** (a single declarative [docker-compose.yml](../docker-compose.yml) for infra + apps, promotable to Docker Swarm for multi-host), **dedicated datastore per service** (no shared schemas, no shared clusters), event-driven decoupling, zero-trust security, and first-class observability.
 
 **Audience.** Backend and frontend engineers, SREs, security reviewers, compliance auditors, platform/DevOps engineers, and new contributors onboarding to the platform.
 
@@ -33,7 +33,7 @@ The platform is designed to the same engineering bar used by hyperscale, interne
 | G3  | Synchronous read APIs at the edge stay responsive under realistic load.                           | Edge p95 ≤ 300 ms, p99 ≤ 800 ms for read endpoints.                                                          |
 | G4  | The system degrades gracefully when any downstream dependency is unavailable.                     | All Feign calls protected by a circuit breaker with a documented fallback; all consumers have a DLQ.         |
 | G5  | Secrets never live on disk in plaintext outside developer machines.                               | All non-local environments source credentials from Vault via short-lived dynamic credentials.                |
-| G6  | The platform is **Kubernetes-native** and reproducible across environments through GitOps.        | Cluster + workload state is fully declarative; `kubectl apply` (via Argo CD) is the only deployment path.    |
+| G6  | The platform is **Docker-Compose-native** and reproducible across environments from a single declarative stack file. | One [docker-compose.yml](../docker-compose.yml) describes infra + apps; `docker compose up -d` is the only deployment path. |
 | G7  | The platform scales horizontally without architectural change up to hyperscale ranges.            | No singletons on the write path; every service is stateless; data tier is partition-capable.                 |
 | G8  | Centralised, queryable observability covers logs, metrics, and traces across every service.       | 100 % of requests carry a W3C trace context; logs, metrics, traces correlate by `trace_id`.                  |
 | G9  | Multi-tenant hierarchical isolation with per-tenant configurable organisational structure.        | Every row carries `tenant_id`; tier depth and names are tenant-owned configuration, not platform code. See [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md). |
@@ -58,9 +58,9 @@ Every integration in this document carries one of three tags so readers can dist
 
 ## 5. Overview
 
-EquiTrack is a Spring Cloud microservice mesh fronted by an Angular SPA served from a CDN. A managed Layer-7 load balancer terminates TLS at the edge and forwards to an **Istio ingress gateway** running on Kubernetes, which routes to a Spring Cloud Gateway. The gateway fans out to independent backend microservices, each owning a **dedicated database cluster** and communicating synchronously through OpenFeign (guarded by Resilience4j and Istio mTLS) and asynchronously through **Apache Kafka** as the durable event backbone.
+EquiTrack is a Spring Cloud microservice stack fronted by an Angular SPA. A reverse proxy / TLS terminator (e.g. nginx, Traefik, or a managed L7 LB in front of the host) routes external traffic into the **Spring Cloud Gateway** container. The gateway fans out to independent backend microservice containers, each owning a **dedicated database container** and communicating synchronously through OpenFeign (guarded by Resilience4j) and asynchronously through **Apache Kafka** as the durable event backbone. All containers run on the same Docker Compose network defined by [docker-compose.yml](../docker-compose.yml).
 
-Operations are GitOps-driven (Argo CD), secrets flow from HashiCorp **Vault** via short-lived dynamic credentials, and observability is provided as a first-class platform capability (OpenTelemetry → Prometheus / Loki / Tempo, surfaced through Grafana) covering **every** request, log line, and span.
+Operations are driven from the declarative compose file (`docker compose up -d` / `down`), secrets flow from HashiCorp **Vault** via short-lived dynamic credentials, and observability is provided as a first-class platform capability (OpenTelemetry → Prometheus / Loki / Tempo, surfaced through Grafana) covering **every** request, log line, and span.
 
 ### 5.1 C4 Level 1 — System Context
 
@@ -72,9 +72,9 @@ flowchart LR
   operator([SRE / Platform Engineer])
 
   cdn[(CDN / Edge cache)]
-  waf[(WAF + L7 Load Balancer<br/>TLS 1.3 termination)]
+  waf[(Reverse proxy<br/>TLS 1.3 termination)]
 
-  subgraph equitrack[EquiTrack Platform - Kubernetes]
+  subgraph equitrack[EquiTrack Platform - Docker Compose stack]
     sys[[EquiTrack<br/>Asset Lifecycle System]]
   end
 
@@ -89,7 +89,7 @@ flowchart LR
   custodian -->|HTTPS| cdn
   cdn       --> waf
   waf       --> sys
-  operator  -->|kubectl / Argo CD UI| sys
+  operator  -->|docker compose / shell| sys
 
   sys <-.-> vault
   sys <-.-> kafka
@@ -102,63 +102,58 @@ flowchart LR
 
 ## 6. Detailed Design
 
-### 6.1 C4 Level 2 — Container View (Kubernetes-native)
+### 6.1 C4 Level 2 — Container View (Docker-Compose-native)
 
-Each microservice is deployed as an independent Kubernetes **Deployment** (or **StatefulSet** where it owns local state), behind a **Service** of type `ClusterIP`, exposed externally only via the Istio ingress gateway. Each service has its **own dedicated database cluster** (logically and physically), provisioned and managed by a Kubernetes operator (CloudNativePG for Postgres, MongoDB Community Operator, Redis Operator) or by a managed cloud equivalent.
+Each microservice is deployed as an independent container declared in [docker-compose.yml](../docker-compose.yml), reachable to its peers over the compose network by service name. Each service has its **own dedicated database container** (logically and physically) — no cross-service DB access. External traffic enters through `gateway-service` (Spring Cloud Gateway), optionally fronted by a reverse proxy for TLS termination.
 
 ```mermaid
 flowchart TD
-  ui[asset-management-ui<br/>Angular 17 SPA<br/>served from CDN]
+  ui[asset-management-ui<br/>Angular SPA container]
 
-  subgraph k8s[Kubernetes Cluster - multi-AZ]
-    subgraph mesh[Istio Service Mesh - mTLS east-west]
-      subgraph edge[Edge namespace]
-        ingress[Istio Ingress Gateway]
-        gw[gateway-service<br/>Spring Cloud Gateway]
-      end
+  subgraph stack[Docker Compose stack - single host or swarm]
+    subgraph edge[Edge]
+      gw[gateway-service<br/>Spring Cloud Gateway]
+    end
 
-      subgraph svc[Backend services - Spring Boot 3.5 / Java 21]
-        auth[auth-service]
-        org[organization-service]
-        core[asset-core-service]
-        dep[depreciation-engine]
-        audit[asset-audit-service]
-      end
+    subgraph svc[Backend services - Spring Boot 3.5 / Java 21]
+      auth[auth-service]
+      org[organization-service]
+      core[asset-core-service]
+      dep[depreciation-engine]
+      audit[asset-audit-service]
+    end
 
-      subgraph data[Dedicated datastores - one per service]
-        pgAuth[(Postgres cluster<br/>auth-db)]
-        pgOrg[(Postgres cluster<br/>organization-db<br/>+ ltree + PostGIS)]
-        pgCore[(Postgres cluster<br/>asset-core-db<br/>+ PostGIS)]
-        pgDep[(Postgres cluster<br/>depreciation-db)]
-        mongoAudit[(MongoDB replica set<br/>audit-db)]
-        redisCore[(Redis cluster<br/>core-cache)]
-        redisDep[(Redis cluster<br/>dep-cache)]
-      end
+    subgraph data[Dedicated datastores - one container per service]
+      pgAuth[(Postgres<br/>auth-db)]
+      pgOrg[(Postgres<br/>organization-db<br/>+ ltree + PostGIS)]
+      pgCore[(Postgres<br/>asset-core-db<br/>+ PostGIS)]
+      pgDep[(Postgres<br/>depreciation-db)]
+      mongoAudit[(MongoDB<br/>audit-db)]
+      redisCore[(Redis<br/>core-cache)]
+      redisDep[(Redis<br/>dep-cache)]
+    end
 
-      subgraph platform[Platform services]
-        kafka[(Kafka - KRaft, 3-broker, tiered storage)]
-        schemareg[Schema Registry<br/>Apicurio / Confluent]
-        vault[(Vault HA<br/>KV v2 + dynamic DB creds)]
-        minio[(MinIO<br/>distributed EC:4<br/>bucket-per-service)]
-        argocd[Argo CD<br/>GitOps controller]
-        otel[OpenTelemetry Collector]
-        prom[Prometheus + Thanos]
-        loki[Loki]
-        tempo[Tempo]
-        grafana[Grafana]
-      end
+    subgraph platform[Platform services]
+      kafka[(Kafka - KRaft, single broker)]
+      schemareg[Schema Registry<br/>Apicurio / Confluent]
+      vault[(Vault<br/>KV v2 + dynamic DB creds)]
+      minio[(MinIO<br/>bucket-per-service)]
+      otel[OpenTelemetry Collector]
+      prom[Prometheus]
+      loki[Loki]
+      tempo[Tempo]
+      grafana[Grafana]
     end
   end
 
-  ui -->|HTTPS| ingress
-  ingress --> gw
+  ui -->|HTTPS| gw
   gw --> auth
   gw --> org
   gw --> core
   gw --> dep
   gw --> audit
 
-  dep ==>|Feign + Resilience4j<br/>mTLS via Istio| core
+  dep ==>|Feign + Resilience4j| core
   core ==>|Feign - JWT verify| auth
   core ==>|Feign - template + scope lookup| org
   auth ==>|Feign - scope subtree at token issuance| org
@@ -205,12 +200,12 @@ flowchart TD
 
 ### 6.2 Service Catalogue
 
-Each service has the following guaranteed properties: stateless application tier, dedicated database, Helm chart in [`/deploy/charts/<service>`](../deploy/charts/) (`PLANNED`), Horizontal Pod Autoscaler on CPU + custom metrics, PodDisruptionBudget, NetworkPolicy restricting ingress to the mesh, and OpenTelemetry SDK with W3C `traceparent` propagation.
+Each service has the following guaranteed properties: stateless application tier, dedicated database container, declared in [docker-compose.yml](../docker-compose.yml) with explicit `depends_on` and healthchecks, scalable via `docker compose up --scale <service>=N`, isolated on a shared compose network (only `gateway-service` publishes ports to the host), and OpenTelemetry SDK with W3C `traceparent` propagation.
 
 #### 6.2.1 `gateway-service` — Edge
 
-- **Responsibility.** Single entry point downstream of the Istio ingress; routing, JWT validation at edge (`PLANNED`), per-route rate limiting via Redis (`PLANNED`), request signing (`PLANNED`).
-- **Tech.** Spring Cloud Gateway on WebFlux; service discovery via Kubernetes DNS + Istio (`IMPLEMENTED` discovery scaffolding; Consul retained only for KV config until ConfigMap/Vault fully replaces it — `PLANNED`).
+- **Responsibility.** Single entry point into the compose stack; routing, JWT validation at edge (`PLANNED`), per-route rate limiting via Redis (`PLANNED`), request signing (`PLANNED`).
+- **Tech.** Spring Cloud Gateway on WebFlux; service discovery via Consul on the compose network (`IMPLEMENTED` discovery scaffolding).
 - **Data.** None.
 
 #### 6.2.2 `auth-service` — Identity & Access
@@ -231,7 +226,7 @@ Each service has the following guaranteed properties: stateless application tier
 - **Responsibility.** Periodic and on-demand depreciation runs across asset classes and policy tables; horizontally parallelisable per asset class.
 - **Data.** Dedicated Postgres cluster `depreciation-db` for run history and intermediate state; dedicated Redis cluster `dep-cache` for policy tables.
 - **Sync deps.** Calls `asset-core-service` for book values via OpenFeign — circuit breaker, retry, bulkhead, and time-limiter configured.
-- **Async deps.** Produces `asset.depreciation.events` after each batch (`PLANNED`). Batch jobs run as Kubernetes **CronJobs**.
+- **Async deps.** Produces `asset.depreciation.events` after each batch (`PLANNED`). Batch jobs run as scheduled invocations against the running container (host cron + `docker compose exec`, or Spring `@Scheduled` inside the service).
 
 #### 6.2.5 `asset-audit-service` — Compliance Ledger
 
@@ -252,24 +247,21 @@ Each service has the following guaranteed properties: stateless application tier
 - **Async deps.** Produces `organization.events` (`TenantCreated`, `OrgTierPublished`, `OrgNodeCreated/Updated/Moved`, `AssetTemplatePublished`); consumed by `asset-audit-service`.
 - **Why a dedicated service (not folded into `auth-service` or `asset-core-service`).** Tenancy + hierarchy is a distinct bounded context with its own lifecycle, consumers, and write cadence (admin-heavy, low TPS) — see ADR-017.
 
-### 6.3 Synchronous Integration — OpenFeign + Resilience4j + mTLS
+### 6.3 Synchronous Integration — OpenFeign + Resilience4j
 
-Synchronous service-to-service calls use **OpenFeign** declarative clients, wrapped in **Resilience4j** decorators (circuit breaker + retry + bulkhead + time-limiter), and transport-secured by **Istio mTLS** with `STRICT` policy at the mesh level. No service is reachable in cleartext, even from inside the cluster.
+Synchronous service-to-service calls use **OpenFeign** declarative clients, wrapped in **Resilience4j** decorators (circuit breaker + retry + bulkhead + time-limiter). East-west traffic stays on the internal compose network and is not published to the host; if stronger isolation is required, the compose file can be split into multiple internal networks so only `gateway-service` straddles edge and backend.
 
 ```mermaid
 sequenceDiagram
   participant DE as depreciation-engine
   participant CB as Resilience4j CB
-  participant IS as Istio sidecar (mTLS)
   participant AC as asset-core-service
   participant FB as Fallback (cached snapshot)
 
   DE->>CB: GET /api/v1/assets/{id}/book-value
   alt circuit CLOSED, dependency healthy
-    CB->>IS: Feign call (HTTP/2)
-    IS->>AC: mTLS forward
-    AC-->>IS: 200 OK { bookValue, asOf }
-    IS-->>CB: 200 OK
+    CB->>AC: Feign call (HTTP/2 over compose network)
+    AC-->>CB: 200 OK { bookValue, asOf }
     CB-->>DE: bookValue
   else circuit OPEN or timeout > 2 s
     CB->>FB: fallback()
@@ -296,7 +288,7 @@ Cross-context state propagation is asynchronous and event-driven. Producers writ
 
 ### 6.5 Data Architecture — Database-per-Service
 
-Per goal **G2**, every microservice owns a **dedicated, independent database cluster**. There is no shared physical instance, no shared schema, and no cross-service direct DB access. Inter-service data flow happens only through APIs and Kafka events. Each cluster is provisioned by a Kubernetes operator (or managed cloud equivalent) with automated failover, point-in-time recovery, and encrypted-at-rest storage.
+Per goal **G2**, every microservice owns a **dedicated, independent database container**. There is no shared physical instance, no shared schema, and no cross-service direct DB access. Inter-service data flow happens only through APIs and Kafka events. Each database container has its own named volume for durability, scheduled `pg_dump` / `mongodump` backups, and encrypted-at-rest storage on the host (`PLANNED`); for production HA, the same compose definition is reused against a managed Postgres/Mongo service or promoted to Swarm with replicated volumes.
 
 | Service              | Engine        | Cluster name      | Topology                        | Migrations | Status        |
 | -------------------- | ------------- | ----------------- | ------------------------------- | ---------- | ------------- |
@@ -338,9 +330,9 @@ EquiTrack adopts **MinIO** as the platform-level S3-compatible object store, dep
 | OTel cold log/trace archive       | `equitrack-otel-<env>`       | OTel collector       | 1 y                                    |
 | Tenant template attachments       | `equitrack-templates-<env>`  | organization-service | versioned, until tenant deletion       |
 
-**Credentials.** Vault issues short-lived S3 access keys per workload via the AWS secrets engine pointed at MinIO's STS endpoint. Workloads authenticate to Vault via Kubernetes ServiceAccount tokens (same pattern as DB creds — §7.1). No long-lived keys on disk.
+**Credentials.** Vault issues short-lived S3 access keys per workload via the AWS secrets engine pointed at MinIO's STS endpoint. Workloads authenticate to Vault using AppRole credentials injected through compose secrets/env (same pattern as DB creds — §7.1). No long-lived keys on disk.
 
-**Encryption.** SSE-S3 at rest with keys rotated via Vault transit; TLS in transit; NetworkPolicy restricts MinIO ingress to in-mesh workloads.
+**Encryption.** SSE-S3 at rest with keys rotated via Vault transit; TLS in transit; MinIO sits on the internal compose network so only stack services can reach it.
 
 **Direct-upload flow.** For large binaries (asset photos, scans uploaded from low-bandwidth field devices), services mint **pre-signed PUT URLs** so clients upload bytes directly to MinIO without proxying through the JVM tier. Full sequence and contract live in [hierarchy-and-multitenancy.md §7](hierarchy-and-multitenancy.md).
 
@@ -352,20 +344,20 @@ See ADR-018 for the rationale and rejected alternatives.
 
 ### 7.1 Security & Compliance
 
-- **Edge.** Managed L7 load balancer with TLS 1.3, WAF rules, and DDoS protection (`PLANNED`).
+- **Edge.** Reverse proxy in front of `gateway-service` terminates TLS 1.3; optional WAF / DDoS protection at the network boundary (`PLANNED`).
 - **Identity.** OIDC federation with the customer's IdP; `auth-service` issues short-lived JWTs (signing key in Vault, rotated automatically). JWTs validated at the gateway and re-validated per service (defence in depth).
 - **Authorisation.** Role model: `ADMIN`, `AUDITOR`, `CUSTODIAN`. Method-level `@PreAuthorize` (`PLANNED`); coarse RBAC at the gateway.
-- **Secrets.** HashiCorp Vault HA with **KV v2** for static secrets and **dynamic database credentials** (short-lived, per-pod, rotated automatically). Workloads authenticate to Vault via **Kubernetes auth** + ServiceAccount tokens — no static Vault tokens on disk.
-- **Transport.** TLS 1.3 at the edge; **Istio mTLS in `STRICT` mode** for all east-west traffic. NetworkPolicies enforce that only the mesh can reach datastores.
+- **Secrets.** HashiCorp Vault with **KV v2** for static secrets and **dynamic database credentials** (short-lived, rotated automatically). Workloads authenticate to Vault via **AppRole** with role-id/secret-id injected through compose secrets — no static Vault tokens baked into images.
+- **Transport.** TLS 1.3 at the edge; the internal compose network is not published to the host. Application-level TLS between containers (`PLANNED`) is the upgrade path if east-west encryption becomes a requirement.
 - **Audit immutability.** Lifecycle events flow through Kafka into MongoDB collections that reject updates and deletes at the application layer; **daily Merkle-root anchoring** (hash of all audit events for the day, signed and exported externally) prevents undetected tampering at the storage layer (`PLANNED`).
-- **Supply chain.** Container images built reproducibly, signed with **Sigstore / cosign**, verified at admission by **Kyverno** or **OPA Gatekeeper** policy (`PLANNED`). SBOMs generated per build.
+- **Supply chain.** Container images built reproducibly via BuildKit; SBOMs generated per build (`PLANNED`).
 - **Threat model (STRIDE highlights).**
-  - *Spoofing* — JWT + Istio mTLS + Vault Kubernetes-auth.
-  - *Tampering* — Merkle-anchored audit, signed images.
+  - *Spoofing* — JWT + Vault AppRole.
+  - *Tampering* — Merkle-anchored audit.
   - *Repudiation* — every mutation produces an immutable Kafka event.
   - *Information disclosure* — Vault-managed secrets, encrypted-at-rest, PII redactors in structured logs.
-  - *Denial of service* — edge WAF + gateway rate limiting + Resilience4j bulkheads + HPA headroom.
-  - *Elevation of privilege* — per-service role re-validation, least-privilege ServiceAccounts.
+  - *Denial of service* — edge reverse proxy + gateway rate limiting + Resilience4j bulkheads + horizontal `--scale` headroom.
+  - *Elevation of privilege* — per-service role re-validation, least-privilege container users.
 
 ### 7.2 Reliability (SRE)
 
@@ -388,18 +380,18 @@ Error-budget policy: when monthly burn exceeds 50 % of allocation, all feature w
 | asset-core          | auth-service     | reject write, allow cached reads (JWKS cache 10 min)      |
 | depreciation-engine | asset-core       | use last-known cached book value, mark result `stale`     |
 | asset-audit         | kafka (consumer) | pause partition, alert, rewind to last committed offset   |
-| any service         | own database     | shed load, return 503 with backoff; HPA scales replicas   |
+| any service         | own database     | shed load, return 503 with backoff; operator scales replicas via `docker compose up --scale` |
 
-**Multi-AZ + DR.** All Kubernetes nodes spread across ≥ 3 AZs; data tier sync-replicated within region. **RTO 30 min, RPO 1 min** for primary stores; **RPO 0** for Kafka (RF ≥ 3, min.insync.replicas ≥ 2). Cross-region async replica and DR runbook (`PLANNED`).
+**High availability + DR.** For multi-host availability, the same compose file is deployed to multiple hosts behind the reverse proxy, or lifted to **Docker Swarm** for built-in scheduling and overlay networking (`PLANNED`). Data tier sync-replicated within region. **RTO 30 min, RPO 1 min** for primary stores; **RPO 0** for Kafka (RF ≥ 3, min.insync.replicas ≥ 2 when running multi-broker). Cross-region async replica and DR runbook (`PLANNED`).
 
-### 7.3 Operational Excellence — Kubernetes-native, GitOps
+### 7.3 Operational Excellence — Docker-Compose-native
 
-- **Orchestration.** Kubernetes is the **canonical runtime**. One Deployment (or StatefulSet) per service, with HPA on CPU + custom metrics (Kafka consumer lag via KEDA), VPA for right-sizing recommendations, and Cluster Autoscaler / Karpenter for node-level elasticity.
-- **Packaging.** Helm charts per service under [`/deploy/charts/`](../deploy/charts/) (`PLANNED`), composed by an umbrella chart per environment.
-- **GitOps.** **Argo CD** continuously reconciles cluster state from Git (`PLANNED`). Promotions between `dev → staging → prod` are pull requests against environment overlays (Kustomize).
-- **CI.** GitHub Actions: build → unit + integration tests → container build (BuildKit) → SBOM + cosign sign → push → open Argo CD PR (`PLANNED`).
-- **Resilience primitives.** PodDisruptionBudgets, topology-spread constraints across AZs, readiness + liveness + startup probes per service, graceful shutdown hooks tied to Kafka offset commits.
-- **Local developer loop.** [docker-compose.yml](../docker-compose.yml) remains for fast single-laptop iteration of *application code* only; for full-mesh and operator behaviour, developers run a local Kubernetes (`kind` or `k3d`) with **Tilt** or **Skaffold** to mirror production manifests (`PLANNED`).
+- **Orchestration.** Docker Compose is the **canonical runtime**. One container per service declared in [docker-compose.yml](../docker-compose.yml), scaled with `docker compose up --scale <service>=N` on a single host or promoted to **Docker Swarm** for multi-host scheduling (`PLANNED`).
+- **Packaging.** Each service builds a single OCI image via [deploy/docker/](../deploy/docker/); environment differences are absorbed by `.env` files and compose overrides (e.g. `docker-compose.prod.yml`).
+- **Promotion.** Promotion between `dev → staging → prod` is a pull request that updates image tags / `.env` for the target host; deployment is `docker compose pull && docker compose up -d`.
+- **CI.** GitHub Actions: build → unit + integration tests → container build (BuildKit) → push to registry → trigger deploy on the target host (`PLANNED`).
+- **Resilience primitives.** Per-service healthchecks (`healthcheck:` in compose), `depends_on: condition: service_healthy` for startup ordering, `restart: unless-stopped` policies, and graceful shutdown hooks tied to Kafka offset commits.
+- **Local developer loop.** `docker compose up -d` brings the whole stack up on a laptop; iterate on a single service by rebuilding its image (`docker compose up -d --build <service>`) without restarting the rest.
 - **Runbooks.** One per service under `technical-docs/runbooks/` (`PLANNED`).
 
 ### 7.4 Observability — In-Scope, First-Class, Centralised
@@ -426,7 +418,7 @@ Prometheus  Loki              Tempo         Object storage
 
 - **Logs.** Structured JSON only; W3C `traceparent` propagated as `trace_id` field; PII redactors at log encoder. Shipped via OTel Collector to **Loki**, indexed by service + level + trace_id labels. Retention: 30 d hot, 1 y cold in object storage.
 - **Metrics.** Spring Boot Actuator + Micrometer exposing Prometheus endpoints; **Prometheus** scrapes via `ServiceMonitor`; **Thanos** provides long-term storage, global query, and downsampling. RED + USE method dashboards per service; Kafka consumer lag, Resilience4j circuit-state, JVM, and DB-pool metrics standard.
-- **Traces.** OpenTelemetry auto-instrumentation across Feign, Kafka producer/consumer, JDBC, Mongo driver, and Istio sidecars; exported via OTLP to **Tempo**; head-based sampling 100 % for errors, 5 % baseline. Trace-to-logs and trace-to-metrics linking in Grafana.
+- **Traces.** OpenTelemetry auto-instrumentation across Feign, Kafka producer/consumer, JDBC, and Mongo driver; exported via OTLP to **Tempo**; head-based sampling 100 % for errors, 5 % baseline. Trace-to-logs and trace-to-metrics linking in Grafana.
 - **Profiling.** Continuous profiling via **Pyroscope** (`PLANNED`) for CPU/memory hotspots.
 - **Dashboards & alerts.** One Grafana dashboard per SLI; alerts defined as code in the GitOps repo; **SLO + burn-rate** alerts via Sloth/Pyrra (`PLANNED`); paging through Alertmanager → PagerDuty.
 - **Audit logging.** All admin actions and security-sensitive events emit a separate audit log stream into Kafka → `asset-audit-service`, distinct from operational logs.
@@ -434,7 +426,7 @@ Prometheus  Loki              Tempo         Object storage
 ### 7.5 Performance & Scalability
 
 - **Stateless application tier.** Every service is stateless and horizontally scalable; no in-process queues, no local files on the write path.
-- **Horizontal scaling.** HPA on CPU + custom metrics (RPS, Kafka lag) via KEDA; Cluster Autoscaler / Karpenter scales the node pool.
+- **Horizontal scaling.** Scale stateless services with `docker compose up --scale <service>=N` (or Swarm `replicas:` when promoted); the gateway load-balances across replicas via the compose network's built-in DNS round-robin.
 - **Database scaling.** Read replicas per cluster; logical sharding keys (`tenant_id`, `asset_class`) defined now to enable later partitioning without schema change.
 - **Kafka.** 24 partitions on the hottest topic (`asset.lifecycle.events`) sized for a forecast 10× current load with linear consumer parallelism headroom. Tiered storage decouples retention from broker disk.
 - **Caching.** Per-service Redis clusters absorb hot reads; CDN absorbs static assets.
@@ -442,7 +434,7 @@ Prometheus  Loki              Tempo         Object storage
 
 ### 7.6 Cost & Sustainability
 
-- **Cost.** Right-size requests/limits using VPA recommendations; spot/preemptible nodes for stateless tier; reserved capacity for the data tier; object-storage tiers for cold logs/traces/Kafka segments.
+- **Cost.** Right-size container resource limits (`deploy.resources.limits` in compose) based on observed usage; consolidate stateless containers onto fewer hosts; reserved capacity for the data tier; object-storage tiers for cold logs/traces/Kafka segments.
 - **Sustainability.** Schedule depreciation batches off-peak; default to autoscaling rather than over-provisioning; prefer regions with documented low-carbon energy mix.
 
 ---
@@ -451,16 +443,15 @@ Prometheus  Loki              Tempo         Object storage
 
 | Decision                  | Chosen                              | Alternative                       | Why                                                                         |
 | ------------------------- | ----------------------------------- | --------------------------------- | --------------------------------------------------------------------------- |
-| Orchestration             | Kubernetes (GitOps via Argo CD)     | Docker Compose / Nomad / ECS      | Kubernetes is the de-facto standard for stateless + stateful workloads, has the richest operator ecosystem for the data tier, and supports multi-AZ HA natively. |
+| Orchestration             | Docker Compose (Swarm-ready)        | Kubernetes / Nomad / ECS          | Compose keeps the deployment surface small enough to operate without a platform team; promotion to Swarm covers multi-host needs without re-platforming. |
 | Integration style         | Hybrid Feign + Kafka                | REST-only                         | Audit must not block user-facing writes; Kafka decouples.                   |
 | Persistence isolation     | **Database per service**            | Shared instance with schemas      | True bounded-context independence, independent scaling and failure domains. |
 | Reliable event publication| Transactional outbox + Debezium CDC | Direct producer in same Tx        | Avoids dual-write hazard; survives broker outages without losing events.    |
-| Secrets                   | Vault + dynamic DB creds via K8s auth | `.env` / static Vault tokens    | Short-lived per-pod credentials, full audit trail.                          |
-| Service-to-service security | Istio mTLS `STRICT`               | Application-level TLS only        | Centralised, policy-driven, transparent to application code.                |
+| Secrets                   | Vault + dynamic DB creds via AppRole | `.env` / static Vault tokens     | Short-lived per-workload credentials, full audit trail; no long-lived tokens in images. |
 | Sync resilience library   | Resilience4j                        | Hystrix / Spring Retry alone      | Hystrix is maintenance-mode; Resilience4j is modular and Micrometer-native. |
 | Observability stack       | OpenTelemetry → Prom/Loki/Tempo + Grafana | ELK + Jaeger split, vendor APM | Single OTel pipeline, open standards, no vendor lock-in, label-based queries. |
-| Service discovery + config | Kubernetes DNS + ConfigMap + Vault | Consul / Eureka                   | Native to the target runtime; one fewer component to operate.               |
-| Edge framework            | Spring Cloud Gateway behind Istio ingress | Zuul 1, Nginx + Lua           | Reactive, integrates cleanly with the Spring stack and the mesh.            |
+| Service discovery + config | Consul on the compose network      | Eureka / static DNS               | Already present for KV config; gives services dynamic discovery without an extra runtime. |
+| Edge framework            | Spring Cloud Gateway                | Zuul 1, Nginx + Lua               | Reactive, integrates cleanly with the rest of the Spring stack.             |
 | Schema governance         | Schema Registry (Apicurio / Confluent) | JSON Schema in repo            | Producer/consumer compatibility enforced at publish time, not at runtime.   |
 
 ---
@@ -468,13 +459,13 @@ Prometheus  Loki              Tempo         Object storage
 ## 9. Open Questions / Roadmap
 
 1. **Schema registry** — Confluent Schema Registry vs. Apicurio (license, OSS posture, Avro vs. JSON-Schema preference).
-2. **Service mesh choice** — Istio (chosen as primary candidate) vs. Linkerd (simpler, lighter); decide based on policy needs and ops capacity.
+2. **Multi-host orchestration** — stay on single-host Docker Compose vs. promote to Docker Swarm vs. revisit Kubernetes; decision driven by load and ops capacity.
 3. **API versioning** — URI path (`/api/v1`) vs. header-based; deprecation policy and sunset headers.
 4. **Multi-region** — active-passive (DR only) vs. active-active with conflict-free replicated data; ties to multi-tenancy decision.
-5. ~~**Multi-tenancy**~~ — **resolved for v2** in [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md) §2: row-level isolation with `tenant_id` propagation; namespace/cluster-per-tenant deferred to v3 for regulated deployments.
+5. ~~**Multi-tenancy**~~ — **resolved for v2** in [hierarchy-and-multitenancy.md](hierarchy-and-multitenancy.md) §2: row-level isolation with `tenant_id` propagation; stack-per-tenant deferred to v3 for regulated deployments.
 6. **Disaster-recovery drills** — cadence, ownership, success criteria; tabletop quarterly, live game-day biannually.
 7. **Continuous profiling** — Pyroscope adoption timeline.
-8. **FinOps** — per-namespace cost attribution (Kubecost / OpenCost) and chargeback model.
+8. **FinOps** — per-service cost attribution (container resource usage × host cost) and chargeback model.
 
 ---
 
@@ -484,15 +475,12 @@ Full ADRs to be written under `technical-docs/adr/` (`PLANNED`). Seeds:
 
 - **ADR-001** Database-per-service: dedicated cluster per microservice.
 - **ADR-002** Apache Kafka as the cross-service integration backbone.
-- **ADR-003** HashiCorp Vault for runtime secrets with Kubernetes-auth and dynamic DB credentials.
-- **ADR-004** Kubernetes + Argo CD GitOps as the canonical deployment model; Docker Compose retained for local-only.
+- **ADR-003** HashiCorp Vault for runtime secrets with AppRole auth and dynamic DB credentials.
 - **ADR-005** Resilience4j for synchronous resilience patterns.
 - **ADR-006** Transactional outbox + Debezium CDC for reliable Kafka publication.
 - **ADR-007** JWT validation re-performed at every service, not only at the gateway.
-- **ADR-008** Istio service mesh with `STRICT` mTLS for east-west traffic.
 - **ADR-009** OpenTelemetry as the single instrumentation standard for logs, metrics, and traces.
 - **ADR-010** Schema Registry as the source of truth for Kafka event contracts.
-- **ADR-011** Signed, SBOM-attested container images verified at admission.
 - **ADR-012** Adjacency list + ltree materialized path for org hierarchy.
 - **ADR-013** JSONB + per-tenant JSON Schema for dynamic asset attributes.
 - **ADR-014** Cascading RBAC scoped by org subtree.

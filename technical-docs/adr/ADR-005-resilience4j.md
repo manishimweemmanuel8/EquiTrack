@@ -10,7 +10,7 @@ Resilience4j (Spring Boot 3 integration) provides circuit breakers, retry with e
 
 ## Alternatives
 - Hystrix — rejected: archived.
-- Istio retries only — rejected: mesh-level retries lack application-aware fallback logic.
+- Reverse-proxy / mesh-level retries only — rejected: infrastructure-level retries lack application-aware fallback logic.
 
 ## Consequences
 - (+) Application has fine-grained fallback control.

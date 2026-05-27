@@ -22,5 +22,5 @@ Create a new `organization-service` with its own `organization-db` (PostgreSQL 1
 ## Consequences
 
 - **Positive.** True bounded context; independent release cadence; `auth-service` stays a thin identity surface; the hierarchy/template engine can evolve (e.g., add federation, CRDT-ish merge for cross-tenant federations) without entangling asset lifecycle.
-- **Negative.** One more service to operate and deploy; one more Postgres cluster. Justified by the size of the bounded context (four root aggregates) and by its central role in v2's multi-tenant story.
-- **Cross-service contracts.** `auth-service` ↔ `organization-service` and `asset-core-service` ↔ `organization-service` calls are Feign + Resilience4j + Istio mTLS, same pattern as elsewhere in the platform.
+- **Negative.** One more service to operate and deploy; one more Postgres container. Justified by the size of the bounded context (four root aggregates) and by its central role in v2's multi-tenant story.
+- **Cross-service contracts.** `auth-service` ↔ `organization-service` and `asset-core-service` ↔ `organization-service` calls are Feign + Resilience4j over the internal compose network, same pattern as elsewhere in the platform.

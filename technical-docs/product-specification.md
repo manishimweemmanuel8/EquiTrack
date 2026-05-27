@@ -195,7 +195,7 @@ Below a tenant-configured value threshold, transfers can auto-complete without t
 
 ### 6.5 Depreciation runs
 
-- **Scheduled.** Monthly Kubernetes CronJob (`depreciation-engine`) computes new book values for in-scope assets per their pinned policy. See [architecture-blueprint.md §6.2.4](architecture-blueprint.md).
+- **Scheduled.** Monthly batch on the `depreciation-engine` container (host cron + `docker compose exec`, or Spring `@Scheduled` inside the service) computes new book values for in-scope assets per their pinned policy. See [architecture-blueprint.md §6.2.4](architecture-blueprint.md).
 - **On-demand.** Finance Officer triggers a run for a date range and scope (e.g. one subtree, one asset class) — used for ad-hoc closing, audits, and what-if analysis.
 - Inputs (asset state, policy table, fiscal calendar) are snapshotted into the run record so re-running with the same `runId` returns identical output (Goal **P4**).
 

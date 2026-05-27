@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: organization-service
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Tenant, hierarchy (ltree), and RBAC scope authority.
-    Endpoints below are placeholders for Sprint 1 implementation; springdoc-generated
-    /v3/api-docs will be diffed against this file in CI once endpoints are wired.
+    Sprint 1 endpoints. Springdoc-generated /v3/api-docs is diffed against this
+    file in CI.
 servers:
   - url: http://localhost:18085
 paths:
@@ -13,13 +13,181 @@ paths:
     get:
       summary: Liveness/readiness probe
       responses:
+        '200': { description: OK }
+
+  /tenants:
+    post:
+      summary: Bootstrap a tenant (unscoped)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTenantRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TenantResponse' }
+
+  /tenants/{id}:
+    get:
+      summary: Read a tenant
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
         '200':
           description: OK
-# Sprint 1 endpoints (to be added):
-#   POST   /tenants                 — bootstrap a tenant
-#   GET    /tenants/{id}
-#   POST   /tenants/{id}/tiers      — configure tier definitions (ADR-019)
-#   POST   /org-nodes               — create node under parent
-#   PATCH  /org-nodes/{id}/move     — re-parent (rewrites ltree subtree, ADR-012)
-#   GET    /org-nodes?root={path}   — subtree query (uses ltree <@ operator)
-components: {}
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TenantResponse' }
+        '404': { description: Not found }
+
+  /tenants/{tenantId}/tiers:
+    post:
+      summary: Configure a tier (ADR-019)
+      parameters:
+        - in: path
+          name: tenantId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: X-Tenant-Id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTierRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TierResponse' }
+        '403': { description: Tenant mismatch }
+
+  /org-nodes:
+    post:
+      summary: Create an org node under a parent (or root if parentId omitted)
+      parameters:
+        - in: header
+          name: X-Tenant-Id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateNodeRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NodeResponse' }
+    get:
+      summary: Subtree query (ltree <@ operator)
+      parameters:
+        - in: query
+          name: root
+          required: true
+          schema: { type: string, example: 'rw.kigali' }
+        - in: header
+          name: X-Tenant-Id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Matching nodes (filtered by tenantFilter)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/NodeResponse' }
+
+  /org-nodes/{id}/move:
+    patch:
+      summary: Re-parent a node — rewrites the entire descendant subtree atomically (ADR-012)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: X-Tenant-Id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MoveNodeRequest' }
+      responses:
+        '200':
+          description: Moved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NodeResponse' }
+        '403': { description: Tenant mismatch }
+        '404': { description: Node not found }
+
+components:
+  schemas:
+    CreateTenantRequest:
+      type: object
+      required: [code, displayName]
+      properties:
+        code: { type: string, maxLength: 64 }
+        displayName: { type: string, maxLength: 255 }
+    TenantResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        displayName: { type: string }
+        status: { type: string, enum: [ACTIVE, SUSPENDED] }
+
+    CreateTierRequest:
+      type: object
+      required: [depth, code, label]
+      properties:
+        depth: { type: integer, minimum: 1, maximum: 12 }
+        code: { type: string, maxLength: 64 }
+        label: { type: string, maxLength: 255 }
+        allowSkip: { type: boolean, default: false }
+    TierResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        depth: { type: integer }
+        code: { type: string }
+        label: { type: string }
+        allowSkip: { type: boolean }
+
+    CreateNodeRequest:
+      type: object
+      required: [tierId, code, name]
+      properties:
+        parentId: { type: string, format: uuid, nullable: true }
+        tierId: { type: string, format: uuid }
+        code: { type: string, maxLength: 64 }
+        name: { type: string, maxLength: 255 }
+    MoveNodeRequest:
+      type: object
+      required: [newParentId]
+      properties:
+        newParentId: { type: string, format: uuid }
+    NodeResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        parentId: { type: string, format: uuid, nullable: true }
+        tierId: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        path: { type: string, description: 'ltree path, e.g. rw.kigali.gasabo' }

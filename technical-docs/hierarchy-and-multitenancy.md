@@ -325,9 +325,9 @@ EquiTrack adopts **MinIO** as the platform-level S3-compatible object store. It 
 
 **Topology.** 4-node distributed MinIO with erasure coding EC:4 (two parity blocks); per-bucket versioning on for `equitrack-audit-*` and `equitrack-templates-*`; lifecycle rules tier objects older than 90 d to an external S3-compatible cold tier where the customer has one.
 
-**Credentials.** Vault issues short-lived S3 access keys per workload via the AWS secrets engine pointed at MinIO's STS endpoint. No long-lived keys on disk. Workloads authenticate to Vault via Kubernetes ServiceAccount tokens — same pattern as the database credentials in [architecture-blueprint.md §7.1](architecture-blueprint.md).
+**Credentials.** Vault issues short-lived S3 access keys per workload via the AWS secrets engine pointed at MinIO's STS endpoint. No long-lived keys on disk. Workloads authenticate to Vault via AppRole credentials injected through compose secrets — same pattern as the database credentials in [architecture-blueprint.md §7.1](architecture-blueprint.md).
 
-**Encryption.** SSE-S3 with keys rotated via Vault transit; TLS in transit; NetworkPolicy restricts ingress to in-mesh workloads.
+**Encryption.** SSE-S3 with keys rotated via Vault transit; TLS in transit; MinIO listens only on the internal compose network so only stack services can reach it.
 
 **Pre-signed URL flow** (avoids proxying bytes through the JVM tier — critical for low-bandwidth mobile clients):
 
