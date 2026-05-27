@@ -1,0 +1,54 @@
+# OpenTelemetry Collector config — ADR-009.
+# Receives OTLP from JVM agents and the Angular browser SDK; forwards to the
+# environment-specific backend. Dev/staging ships traces to Tempo; prod
+# overrides the `tempo` exporter endpoint via env (or swaps in a vendor
+# exporter) without touching service code.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins:
+            - "http://localhost:*"
+            - "http://asset-management-ui"
+
+processors:
+  batch:
+    send_batch_size: 512
+    timeout: 5s
+  memory_limiter:
+    check_interval: 2s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  resource:
+    attributes:
+      - key: deployment.environment
+        value: ${env:OTEL_ENV:-dev}
+        action: upsert
+
+exporters:
+  otlp/tempo:
+    endpoint: ${env:OTEL_TEMPO_ENDPOINT:-tempo:4317}
+    tls:
+      insecure: true
+  prometheus:
+    endpoint: 0.0.0.0:8889
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlp/tempo]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [prometheus]
+  telemetry:
+    logs:
+      level: info

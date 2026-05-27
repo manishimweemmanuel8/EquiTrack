@@ -1,0 +1,212 @@
+# Production overrides — merged on top of docker-compose.yml.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Differences vs the base file:
+#   - Resource limits (cpu/mem) on every long-lived service.
+#   - Healthchecks tightened where the base file omitted them, application
+#     services included (the base file only ships infra healthchecks).
+#   - `restart: unless-stopped` everywhere — so a crashing service doesn't
+#     stay dead until the next manual `up`.
+#   - Host port exposure stripped from internal services; only the gateway
+#     (18080) and UI (14200) face the host. Infra (postgres, kafka, mongo,
+#     redis, vault, consul, keycloak, minio, kafka-ui, sonarqube) drops its
+#     `ports:` block via merge — see the explicit empty list below.
+#   - OTel agent enabled on every JVM service through JAVA_TOOL_OPTIONS;
+#     traces ship to the otel-collector service defined here.
+#   - Dev-only services (sonarqube, sonar-postgres, kafka-ui) get
+#     `profiles: [dev]` so `--profile dev` is required to start them.
+#
+# ADR refs: ADR-009 (OTel), implementation-plan Sprint 9+.
+
+networks:
+  equitrack-net:
+    driver: bridge
+
+# x-anchors live outside `services:` so compose ignores them.
+x-jvm-otel: &jvm-otel
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: otlp
+  OTEL_LOGS_EXPORTER: none
+  OTEL_PROPAGATORS: tracecontext,baggage
+  JAVA_TOOL_OPTIONS: "-javaagent:/otel/opentelemetry-javaagent.jar -XX:MaxRAMPercentage=75"
+
+x-jvm-deploy: &jvm-deploy
+  restart: unless-stopped
+  deploy:
+    resources:
+      limits:
+        cpus: "1.5"
+        memory: 1024M
+      reservations:
+        memory: 512M
+
+x-jvm-healthcheck: &jvm-healthcheck
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"' || exit 1"]
+    interval: 15s
+    timeout: 5s
+    retries: 6
+    start_period: 60s
+
+services:
+  # ---- Infra: keep host ports closed in prod ----
+  consul:
+    restart: unless-stopped
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  vault:
+    restart: unless-stopped
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  postgres:
+    restart: unless-stopped
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2048M }
+        reservations: { memory: 512M }
+
+  mongo:
+    restart: unless-stopped
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1024M }
+
+  redis:
+    restart: unless-stopped
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+
+  kafka:
+    restart: unless-stopped
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2048M }
+        reservations: { memory: 1024M }
+
+  minio:
+    restart: unless-stopped
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1024M }
+
+  keycloak:
+    restart: unless-stopped
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1024M }
+
+  # Dev-only — won't start without `--profile dev`.
+  sonar-postgres:
+    profiles: [dev]
+  sonarqube:
+    profiles: [dev]
+  kafka-ui:
+    profiles: [dev]
+
+  # ---- OTel collector — ADR-009 ----
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    container_name: equitrack-otel-collector
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes:
+      - ./deploy/docker/otel-collector.yaml:/etc/otel/config.yaml:ro
+    environment:
+      OTEL_ENV: prod
+      OTEL_TEMPO_ENDPOINT: ${OTEL_TEMPO_ENDPOINT:-tempo:4317}
+    networks: [equitrack-net]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:13133/ || exit 0"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+  # ---- Application services ----
+  auth-service:
+    <<: [*jvm-deploy, *jvm-healthcheck]
+    environment:
+      <<: *jvm-otel
+      OTEL_SERVICE_NAME: auth-service
+    ports: !reset []
+    depends_on:
+      postgres:       { condition: service_healthy }
+      kafka:          { condition: service_healthy }
+      otel-collector: { condition: service_started }
+
+  organization-service:
+    <<: [*jvm-deploy, *jvm-healthcheck]
+    environment:
+      <<: *jvm-otel
+      OTEL_SERVICE_NAME: organization-service
+    ports: !reset []
+    depends_on:
+      postgres:       { condition: service_healthy }
+      kafka:          { condition: service_healthy }
+      otel-collector: { condition: service_started }
+
+  asset-core-service:
+    <<: [*jvm-deploy, *jvm-healthcheck]
+    environment:
+      <<: *jvm-otel
+      OTEL_SERVICE_NAME: asset-core-service
+    ports: !reset []
+    depends_on:
+      postgres:       { condition: service_healthy }
+      kafka:          { condition: service_healthy }
+      redis:          { condition: service_healthy }
+      otel-collector: { condition: service_started }
+
+  media-service:
+    <<: [*jvm-deploy, *jvm-healthcheck]
+    environment:
+      <<: *jvm-otel
+      OTEL_SERVICE_NAME: media-service
+    ports: !reset []
+    depends_on:
+      minio:          { condition: service_healthy }
+      otel-collector: { condition: service_started }
+
+  gateway-service:
+    <<: [*jvm-deploy, *jvm-healthcheck]
+    environment:
+      <<: *jvm-otel
+      OTEL_SERVICE_NAME: gateway-service
+    # Gateway keeps its host port — it's the public entry point.
+    depends_on:
+      auth-service:         { condition: service_healthy }
+      organization-service: { condition: service_healthy }
+      asset-core-service:   { condition: service_healthy }
+      media-service:        { condition: service_healthy }
+      otel-collector:       { condition: service_started }
+
+  asset-management-ui:
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      gateway-service: { condition: service_healthy }

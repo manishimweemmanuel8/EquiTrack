@@ -205,7 +205,7 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
     container_name: equitrack-keycloak
-    command: start-dev
+    command: start-dev --import-realm
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
@@ -214,6 +214,7 @@ services:
       - "18180:8080"
     volumes:
       - keycloak-data:/opt/keycloak/data
+      - ./deploy/keycloak/realm-export.json:/opt/keycloak/data/import/equitrack-realm.json:ro
     networks: [equitrack-net]
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /auth/realms/master HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200' <&3"]
@@ -230,4 +231,159 @@ services:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
     ports:
       - "18090:8080"
+    networks: [equitrack-net]
+
+  # ---- Application services (Sprint 1) ----
+  # Common app env: shared JWT secret (gateway + auth must agree),
+  # Postgres + Kafka inside the compose network, Consul/Vault disabled in dev.
+  auth-service:
+    build:
+      context: .
+      dockerfile: deploy/docker/java-service.Dockerfile
+      args:
+        MODULE: auth-service
+    image: equitrack/auth-service:dev
+    container_name: equitrack-auth-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka:    { condition: service_healthy }
+    environment:
+      SERVER_PORT: 8080
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-equitrack}
+      POSTGRES_USER: ${POSTGRES_USER:-equitrack}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-equitrack}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      EQUITRACK_JWT_SECRET: ${EQUITRACK_JWT_SECRET:-dev-secret-please-replace-this-must-be-at-least-256-bits-long-xx}
+      EQUITRACK_JWT_ISSUER: equitrack-auth
+      SPRING_CLOUD_CONSUL_ENABLED: "false"
+      SPRING_CLOUD_CONSUL_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_CONSUL_DISCOVERY_ENABLED: "false"
+      SPRING_CLOUD_VAULT_ENABLED: "false"
+    ports:
+      - "18081:8080"
+    networks: [equitrack-net]
+
+  organization-service:
+    build:
+      context: .
+      dockerfile: deploy/docker/java-service.Dockerfile
+      args:
+        MODULE: organization-service
+    image: equitrack/organization-service:dev
+    container_name: equitrack-organization-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka:    { condition: service_healthy }
+    environment:
+      SERVER_PORT: 8080
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-equitrack}
+      POSTGRES_USER: ${POSTGRES_USER:-equitrack}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-equitrack}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_CLOUD_CONSUL_ENABLED: "false"
+      SPRING_CLOUD_CONSUL_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_CONSUL_DISCOVERY_ENABLED: "false"
+      SPRING_CLOUD_VAULT_ENABLED: "false"
+    ports:
+      - "18085:8080"
+    networks: [equitrack-net]
+
+  asset-core-service:
+    build:
+      context: .
+      dockerfile: deploy/docker/java-service.Dockerfile
+      args:
+        MODULE: asset-core-service
+    image: equitrack/asset-core-service:dev
+    container_name: equitrack-asset-core-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka:    { condition: service_healthy }
+      redis:    { condition: service_healthy }
+    environment:
+      SERVER_PORT: 8080
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-equitrack}
+      POSTGRES_USER: ${POSTGRES_USER:-equitrack}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-equitrack}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MEDIA_SERVICE_URL: http://media-service:8080
+      SPRING_CLOUD_CONSUL_ENABLED: "false"
+      SPRING_CLOUD_CONSUL_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_CONSUL_DISCOVERY_ENABLED: "false"
+      SPRING_CLOUD_VAULT_ENABLED: "false"
+    ports:
+      - "18082:8080"
+    networks: [equitrack-net]
+
+  media-service:
+    build:
+      context: .
+      dockerfile: deploy/docker/java-service.Dockerfile
+      args:
+        MODULE: media-service
+    image: equitrack/media-service:dev
+    container_name: equitrack-media-service
+    depends_on:
+      minio: { condition: service_healthy }
+    environment:
+      SERVER_PORT: 8080
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-equitrack}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-equitrack-dev-secret}
+      MINIO_BUCKET: ${MINIO_BUCKET:-equitrack-media}
+      SPRING_CLOUD_CONSUL_ENABLED: "false"
+      SPRING_CLOUD_CONSUL_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_CONSUL_DISCOVERY_ENABLED: "false"
+      SPRING_CLOUD_VAULT_ENABLED: "false"
+    ports:
+      - "18086:8080"
+    networks: [equitrack-net]
+
+  gateway-service:
+    build:
+      context: .
+      dockerfile: deploy/docker/java-service.Dockerfile
+      args:
+        MODULE: gateway-service
+    image: equitrack/gateway-service:dev
+    container_name: equitrack-gateway-service
+    depends_on:
+      auth-service:         { condition: service_started }
+      organization-service: { condition: service_started }
+      asset-core-service:   { condition: service_started }
+      media-service:        { condition: service_started }
+    environment:
+      SERVER_PORT: 8080
+      AUTH_SERVICE_URI: http://auth-service:8080
+      ORG_SERVICE_URI:  http://organization-service:8080
+      ASSET_CORE_SERVICE_URI: http://asset-core-service:8080
+      MEDIA_SERVICE_URI: http://media-service:8080
+      EQUITRACK_JWT_SECRET: ${EQUITRACK_JWT_SECRET:-dev-secret-please-replace-this-must-be-at-least-256-bits-long-xx}
+      SPRING_CLOUD_CONSUL_ENABLED: "false"
+      SPRING_CLOUD_CONSUL_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_CONSUL_DISCOVERY_ENABLED: "false"
+      SPRING_CLOUD_VAULT_ENABLED: "false"
+    ports:
+      - "18080:8080"
+    networks: [equitrack-net]
+
+  asset-management-ui:
+    build:
+      context: .
+      dockerfile: deploy/docker/ui.Dockerfile
+    image: equitrack/asset-management-ui:dev
+    container_name: equitrack-asset-management-ui
+    depends_on: [gateway-service]
+    environment:
+      GATEWAY_URI: http://gateway-service:8080
+    ports:
+      - "14200:80"
     networks: [equitrack-net]

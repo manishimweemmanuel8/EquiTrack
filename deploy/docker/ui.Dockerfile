@@ -3,7 +3,7 @@
 FROM node:20-alpine AS build
 WORKDIR /workspace
 COPY asset-management-ui/package*.json ./
-RUN npm ci
+RUN npm ci --legacy-peer-deps
 COPY asset-management-ui/ ./
 RUN npm run build -- --configuration=production
 
