@@ -1,0 +1,34 @@
+# EquiTrack code ownership
+#
+# These owners will be the default reviewers for everything in the repo.
+# Lines later in this file override earlier ones for matching paths.
+#
+# See: https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# Default owner for everything
+*                                       @manishimweemmanuel8
+
+# Backend services
+/auth-service/                          @manishimweemmanuel8
+/asset-core-service/                    @manishimweemmanuel8
+/asset-audit-service/                   @manishimweemmanuel8
+/depreciation-engine/                   @manishimweemmanuel8
+/organization-service/                  @manishimweemmanuel8
+/gateway-service/                       @manishimweemmanuel8
+/media-service/                         @manishimweemmanuel8
+/shared-domain/                         @manishimweemmanuel8
+
+# Frontend
+/asset-management-ui/                   @manishimweemmanuel8
+
+# Infrastructure and deployment
+/deploy/                                @manishimweemmanuel8
+/docker-compose*.yml                    @manishimweemmanuel8
+
+# Documentation and architecture decisions
+/technical-docs/                        @manishimweemmanuel8
+/technical-docs/adr/                    @manishimweemmanuel8
+
+# CI / build / repo policy
+/.github/                               @manishimweemmanuel8
+/pom.xml                                @manishimweemmanuel8
