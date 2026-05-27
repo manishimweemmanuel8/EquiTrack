@@ -8,12 +8,26 @@ spring:
     password: ${POSTGRES_PASSWORD:equitrack}
   jpa:
     hibernate:
-      ddl-auto: validate
+      ddl-auto: none
     open-in-view: false
   flyway:
     enabled: true
     baseline-on-migrate: true
     schemas: auth
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+equitrack:
+  app:
+    base-url: ${EQUITRACK_APP_BASE_URL:http://localhost:4200}
+  jwt:
+    issuer: ${EQUITRACK_JWT_ISSUER:equitrack-auth}
+    secret: ${EQUITRACK_JWT_SECRET:dev-secret-please-replace-this-must-be-at-least-256-bits-long-xx}
+    ttl-minutes: ${EQUITRACK_JWT_TTL_MINUTES:15}
+    refresh-ttl-days: ${EQUITRACK_JWT_REFRESH_TTL_DAYS:30}
 
 management:
   endpoints:

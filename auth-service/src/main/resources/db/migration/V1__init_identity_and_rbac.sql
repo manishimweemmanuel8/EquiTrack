@@ -3,8 +3,8 @@
 -- the FK is intentionally omitted because that table lives in another service's schema —
 -- referential integrity is enforced at the application layer.
 
-CREATE EXTENSION IF NOT EXISTS ltree;
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS ltree WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;
 
 CREATE TABLE auth.app_user (
     id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

@@ -1,13 +1,10 @@
 package rw.equitrack.auth;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
-class AuthServiceApplicationTests {
+class AuthServiceApplicationTests extends AbstractPostgresIT {
 
 	@Test
 	void contextLoads() {
 	}
-
 }
