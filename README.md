@@ -1,153 +1,217 @@
 # EquiTrack
 
-Government asset ledger platform — a polyglot monorepo built around five Spring Boot microservices, an Angular admin dashboard, and a shared Docker-Compose infrastructure stack.
+> Government-grade asset ledger platform — a polyglot monorepo of six Spring Boot 3.5 microservices on Java 21, an Angular 21 admin dashboard, an event backbone on Kafka, and a Docker-Compose-native deployment model.
 
-## Architecture
+[![Java 21](https://img.shields.io/badge/Java-21-007396?logo=openjdk&logoColor=white)](pom.xml)
+[![Spring Boot 3.5](https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F?logo=springboot&logoColor=white)](pom.xml)
+[![Angular 21](https://img.shields.io/badge/Angular-21-DD0031?logo=angular&logoColor=white)](asset-management-ui/package.json)
+[![CI](https://img.shields.io/github/actions/workflow/status/manishimweemmanuel8/EquiTrack/monorepo-ci-pipeline.yml?branch=main&label=build)](.github/workflows/monorepo-ci-pipeline.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/manishimweemmanuel8/EquiTrack/codeql.yml?branch=main&label=CodeQL)](.github/workflows/codeql.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-| Module                  | Role                                          | Port |
-| ----------------------- | --------------------------------------------- | ---- |
-| `gateway-service`       | Spring Cloud Gateway — edge router            | 18080 |
-| `auth-service`          | Identity & authorization (JWT, OAuth2)        | 18081 |
-| `asset-core-service`    | Asset lifecycle, registry, custody            | 18082 |
-| `depreciation-engine`   | Valuation, depreciation, analytics            | 18083 |
-| `asset-audit-service`   | Event-driven compliance & audit log           | 18084 |
-| `organization-service`  | Tenants, hierarchy, asset templates (v2, planned) | 18085 |
-| `asset-management-ui`   | Angular admin dashboard                       | 4200  |
+---
 
-> **v2 scope shift — multi-tenancy + dynamic hierarchy.** EquiTrack v2 introduces tenant isolation, a per-tenant **variable-depth** organisational tree (MINAGRI = 6 tiers, MTN = 3, Airtel = 10 — all driven by configuration, not code), tenant-defined asset schemas (JSON Schema + JSONB), cascading RBAC scoped by org subtree, PostGIS for assets and admin boundaries, MinIO as the platform object store, and an offline-first sync API contract for future mobile clients. The full design lives in [technical-docs/hierarchy-and-multitenancy.md](technical-docs/hierarchy-and-multitenancy.md), with ADRs 012–019 under [technical-docs/adr/](technical-docs/adr/).
+## Why this repository exists
 
-> Host ports are shifted into the `1808x` / `1xxxx` ranges to avoid clashing with common local dev tooling (pgadmin on 8083, kafka-ui on 8082, etc.). Adjust freely if your environment is different.
+EquiTrack is built to the engineering standard used by hyperscale internet services — full microservices, dedicated datastore per service, event-driven decoupling, zero-trust security, first-class observability — applied to the bounded, audit-heavy problem of public-sector asset accounting (IFRS / IPSAS / internal audit). It serves as both a working platform and a **portfolio reference** demonstrating:
 
-## Shared infra (`docker-compose.yml`)
+- **Modern Java stack** — Java 21, Spring Boot 3.5, Spring Cloud 2025, Maven multi-module reactor.
+- **Service-based architecture** — seven Spring Boot services, one dedicated DB per service, OpenFeign + Resilience4j synchronous, Kafka asynchronous.
+- **Frontend modernization** — standalone-component Angular 21 with Tailwind, PWA, and service-worker offline support.
+- **REST + event contracts** — pre-written OpenAPI 3.1 specs and JSON-Schema event contracts under [`technical-docs/contracts/`](technical-docs/contracts/), validated in CI against the implementations.
+- **Refactoring & modularization** — Sprint 0 closed foundational gaps by extracting `shared-domain` and decomposing the legacy monolithic schema into per-service Flyway migrations.
+- **Secure-by-default coding** — HashiCorp Vault for secrets (no plaintext on disk), JWT validated at every hop, multi-tenant SQL filter enforced by `HibernateTenantFilterAspect`.
+- **CI/CD & engineering hygiene** — GitHub Actions polyglot pipeline with no-zero-tests gate, CodeQL on every push, Dependabot weekly updates, JaCoCo aggregated coverage, optional SonarQube.
+- **First-class observability** — Actuator + Micrometer + OpenTelemetry → Prometheus → Grafana, with a committed default dashboard.
+- **Architectural decision records** — 16 ADRs under [`technical-docs/adr/`](technical-docs/adr/) covering every load-bearing choice (database-per-service, Kafka, JWT-everywhere, ltree hierarchy, JSONB schemas, cascading RBAC, offline sync, PostGIS, MinIO).
 
-| Service   | Port  | Purpose                                  |
-| --------- | ----- | ---------------------------------------- |
-| Consul    | 8500  | Service discovery + non-secret config    |
-| Vault     | 8200  | Secrets (DB creds, JWT keys)             |
-| PostgreSQL| 5432  | Transactional store                      |
-| MongoDB   | 27017 | Audit event store                        |
-| Redis     | 6379  | Cache + rate-limiting                    |
-| Kafka     | 9092  | Event bus (KRaft mode, no Zookeeper)     |
-| Kafka UI  | 8090  | Browser-based Kafka inspector            |
-| SonarQube | 19000 | Code-quality dashboard (Community)       |
+> **Looking for a guided entry point?** Start with [`technical-docs/`](technical-docs/) — it has an index, a per-module status dashboard, getting-started guides, architecture documents, operations runbooks, and the full sprint plan.
 
-## Quickstart
+---
 
-### Option A — Docker Compose (legacy)
+## Architecture at a glance
 
-```bash
-# 1. Bring up shared infra
-docker compose up -d
+```mermaid
+flowchart LR
+  client([Browser / Client])
+  proxy[[Reverse proxy<br/>TLS 1.3]]
 
-# 2. Build everything
-mvn -q -DskipTests verify
+  subgraph apps[Application tier]
+    gw[[gateway-service<br/>Spring Cloud Gateway]]
+    auth[[auth-service]]
+    org[[organization-service]]
+    core[[asset-core-service]]
+    dep[[depreciation-engine]]
+    audit[[asset-audit-service]]
+    media[[media-service]]
+    ui[[asset-management-ui<br/>Angular 21]]
+  end
 
-# 3. Run a backend service (repeat per module)
-mvn -pl auth-service spring-boot:run
+  subgraph infra[Infrastructure]
+    pg[(PostgreSQL 17)]
+    mongo[(MongoDB 8)]
+    redis[(Redis 7)]
+    kafka{{Kafka 3.9 KRaft}}
+    minio[(MinIO)]
+    vault[(Vault)]
+    consul[(Consul)]
+    kc[(Keycloak)]
+  end
 
-# 4. Run the Angular UI
-cd asset-management-ui && npm install && npm start
+  subgraph obs[Observability]
+    otel{{OTel Collector}}
+    prom[(Prometheus)]
+    graf[[Grafana]]
+  end
+
+  client --> proxy --> gw
+  ui --> gw
+  gw --> auth & org & core & dep & audit & media
+
+  auth --> pg
+  org --> pg
+  core --> pg
+  dep --> pg
+  audit --> mongo
+  media --> minio
+  apps -. publishes / consumes .-> kafka
+  apps -. secrets .-> vault
+  apps -. config .-> consul
+  auth -. OIDC .-> kc
+  apps -. OTLP .-> otel --> prom --> graf
 ```
 
-### Option B — Kubernetes (recommended)
+Full C4 contexts, container, and component diagrams: [`technical-docs/architecture/blueprint.md`](technical-docs/architecture/blueprint.md).
 
-The full stack (infra + apps) runs in a local Kind cluster via Kustomize. Manifests live under [deploy/k8s/](deploy/k8s/).
+---
 
-```bash
-# 1. Create a local cluster
-kind create cluster --name equitrack \
-  --config <(echo 'kind: Cluster
-apiVersion: kind.x-k8s.io/v1alpha4
-nodes:
-- role: control-plane
-  extraPortMappings:
-  - { containerPort: 30080, hostPort: 30080 }   # gateway
-  - { containerPort: 30000, hostPort: 30000 }   # UI
-  - { containerPort: 30900, hostPort: 30900 }   # sonarqube
-  - { containerPort: 30890, hostPort: 30890 }   # kafka-ui')
+## Module map
 
-# 2. Build & load app images into the cluster
-for m in auth-service gateway-service asset-core-service asset-audit-service depreciation-engine; do
-  docker build -f deploy/docker/java-service.Dockerfile --build-arg MODULE=$m -t equitrack/$m:latest .
-  kind load docker-image equitrack/$m:latest --name equitrack
-done
-docker build -f deploy/docker/ui.Dockerfile -t equitrack/asset-management-ui:latest .
-kind load docker-image equitrack/asset-management-ui:latest --name equitrack
+| Module                                                          | Role                                                    | Container port |
+| --------------------------------------------------------------- | ------------------------------------------------------- | -------------- |
+| [`gateway-service`](gateway-service/)                           | Edge router; JWT validation; routes to backend services | 18080          |
+| [`auth-service`](auth-service/)                                 | Identity, RBAC, password + lifecycle, audit trail       | 18081          |
+| [`asset-core-service`](asset-core-service/)                     | Asset registry, templates, custody, sync, PostGIS       | 18082          |
+| [`depreciation-engine`](depreciation-engine/)                   | Calculators (SL/DB/SYD/UoP), runs, reproducibility      | 18083          |
+| [`asset-audit-service`](asset-audit-service/)                   | Mongo-backed immutable event log; compliance exports    | 18084          |
+| [`organization-service`](organization-service/)                 | Tenants, variable-depth org tree, asset templates       | 18085          |
+| [`media-service`](media-service/)                               | MinIO-backed asset photos and custody proofs            | 18086          |
+| [`shared-domain`](shared-domain/)                               | Cross-service library (tenancy, audit, mail, web utils) | (library)      |
+| [`asset-management-ui`](asset-management-ui/)                   | Angular 21 admin dashboard (PWA)                        | 4200           |
 
-# 3. Deploy
-kubectl apply -k deploy/k8s/overlays/dev
+For per-module state, test coverage, and next milestones see [`technical-docs/STATUS.md`](technical-docs/STATUS.md).
 
-# 4. Hit the gateway / UI
-open http://localhost:30000        # Angular UI
-curl http://localhost:30080/actuator/health
-```
-
-For production (cloud cluster with Ingress, ESO, HPA):
-
-```bash
-kubectl apply -k deploy/k8s/overlays/prod
-```
+---
 
 ## Tech stack
 
-- **Java 21** + **Spring Boot 3.5** + **Spring Cloud 2025.0**
-- **Maven** multi-module
-- **Angular** (latest stable via `@angular/cli`)
-- **HashiCorp Consul** — discovery + config
-- **HashiCorp Vault** — secrets
-- **PostgreSQL 17**, **MongoDB 8**, **Redis 7**, **Kafka 3.8 (KRaft)**
+| Layer            | Choice                                                                  |
+| ---------------- | ----------------------------------------------------------------------- |
+| Language         | **Java 21** (Temurin), **TypeScript 5**                                 |
+| Backend framework| **Spring Boot 3.5.14**, **Spring Cloud 2025.0**                         |
+| Frontend         | **Angular 21**, Tailwind CSS, PWA / Service Worker                      |
+| Build            | Maven (multi-module reactor), npm                                       |
+| Data             | PostgreSQL 17 + PostGIS, MongoDB 8, Redis 7                             |
+| Event backbone   | Apache Kafka 3.9 (KRaft)                                                |
+| Object store     | MinIO (S3-compatible)                                                   |
+| Secrets          | HashiCorp Vault (AppRole + dynamic DB creds)                            |
+| Config           | HashiCorp Consul                                                        |
+| Identity         | Keycloak (OIDC)                                                         |
+| Resilience       | Resilience4j (circuit breaker, retry, bulkhead, time limiter)           |
+| Observability    | Micrometer + OpenTelemetry → Prometheus → **Grafana**                   |
+| Quality gates    | SonarQube, JaCoCo, CodeQL, Dependabot                                   |
+| Containerization | Docker, Docker Compose v2 (single declarative stack for infra + apps)   |
 
-## Layout
+---
 
-```
-.
-├── gateway-service/
-├── auth-service/
-├── asset-core-service/
-├── depreciation-engine/
-├── asset-audit-service/
-├── asset-management-ui/
-├── technical-docs/
-├── .github/workflows/
-├── docker-compose.yml
-└── pom.xml
-```
-
-See [technical-docs/](technical-docs/) for the architecture blueprint, product specification, and PostgreSQL schema.
-
-## Code quality (SonarQube)
-
-SonarQube Community is bundled in `docker-compose.yml` with its own Postgres.
+## Quickstart
 
 ```bash
-# 1. Start Sonar (first boot takes ~30s while Elasticsearch initialises)
-docker compose up -d sonarqube
+# 1. Clone
+git clone git@github.com:manishimweemmanuel8/EquiTrack.git
+cd EquiTrack
 
-# 2. Open http://localhost:19000  (default: admin / admin → forced password change)
-#    My Account → Security → Generate Tokens → name "local-dev" → copy value
-#    Save into .env as SONAR_TOKEN=...
+# 2. Bring up infrastructure (Postgres, Mongo, Redis, Kafka, Consul, Vault, MinIO, Keycloak, Sonar, Prometheus, Grafana)
+docker compose up -d
 
-# 3. Backend scan (all 5 services, aggregated JaCoCo coverage)
-set -a && source .env && set +a
-mvn -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+# 3. Build all backend modules + run tests
+mvn -q verify
 
-# 4. UI scan (Vitest coverage via @angular/build:unit-test → lcov)
-cd asset-management-ui
-npm install
-npm run test:ci
-npm run sonar
+# 4. Run the UI
+cd asset-management-ui && npm ci && npm start
+# Open http://localhost:4200
 ```
 
-Reports:
-- Backend → http://localhost:19000/dashboard?id=equitrack
-- UI      → http://localhost:19000/dashboard?id=equitrack-ui
+A longer walkthrough — prerequisites, port map, seed data, troubleshooting — lives in [`technical-docs/getting-started/local-development.md`](technical-docs/getting-started/local-development.md).
 
-### In CI
+Useful local URLs once the stack is up:
 
-The workflow has dedicated `sonar-backend` and `sonar-ui` jobs that only run when the
-`SONAR_HOST_URL` repository **variable** and `SONAR_TOKEN` repository **secret** are set:
+| URL                                          | What                            |
+| -------------------------------------------- | ------------------------------- |
+| <http://localhost:4200>                      | Angular admin dashboard         |
+| <http://localhost:18080/actuator/health>     | Gateway health                  |
+| <http://localhost:18085/swagger-ui.html>     | Organization-service Swagger UI |
+| <http://localhost:13000>                     | Grafana (admin/admin in dev)    |
+| <http://localhost:19090>                     | Prometheus                      |
+| <http://localhost:18090>                     | Kafka UI                        |
+| <http://localhost:19000>                     | SonarQube                       |
 
-- GitHub → Settings → Variables → New repository variable → `SONAR_HOST_URL`
-- GitHub → Settings → Secrets   → New repository secret   → `SONAR_TOKEN`
+---
 
-Without these, the Sonar jobs are skipped and the rest of the pipeline runs unchanged.
+## Repository layout
+
+```
+EquiTrack/
+├── gateway-service/             # edge router (Spring Cloud Gateway, JWT)
+├── auth-service/                # identity, RBAC, lifecycle, audit
+├── organization-service/        # tenants, org tree, asset templates
+├── asset-core-service/          # asset registry, custody, sync, PostGIS
+├── asset-audit-service/         # Mongo-backed immutable event log
+├── depreciation-engine/         # calculators, runs, reproducibility
+├── media-service/               # MinIO-backed asset photos + proofs
+├── shared-domain/               # cross-service library
+├── asset-management-ui/         # Angular 21 admin dashboard
+├── coverage-report/             # aggregated JaCoCo report
+├── deploy/
+│   ├── docker/                  # Dockerfiles, nginx, OTel collector
+│   ├── keycloak/                # dev realm export
+│   └── observability/           # Prometheus + Grafana provisioning
+├── technical-docs/              # architecture, ADRs, contracts, ops
+├── scripts/                     # seed and helper scripts
+├── docker-compose.yml           # canonical local + dev stack
+├── docker-compose.prod.yml      # production overlay
+└── pom.xml                      # Maven reactor
+```
+
+---
+
+## Documentation
+
+The [`technical-docs/`](technical-docs/) directory is the engineering source of truth. Curated entry points:
+
+| Doc                                                                                                                              | What                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [`technical-docs/README.md`](technical-docs/README.md)                                                                           | Documentation index + reading order                                   |
+| [`technical-docs/STATUS.md`](technical-docs/STATUS.md)                                                                           | Per-module status, test coverage, next milestones                     |
+| [`technical-docs/getting-started/`](technical-docs/getting-started/)                                                             | Onboarding for new contributors                                       |
+| [`technical-docs/architecture/blueprint.md`](technical-docs/architecture/blueprint.md)                                           | C4 contexts, services, data flows, NFRs                               |
+| [`technical-docs/architecture/multitenancy.md`](technical-docs/architecture/multitenancy.md)                                     | Variable-depth org hierarchy, dynamic asset schemas, cascading RBAC   |
+| [`technical-docs/product/specification.md`](technical-docs/product/specification.md)                                             | Personas, accounting rules, acceptance criteria                       |
+| [`technical-docs/adr/README.md`](technical-docs/adr/README.md)                                                                   | 16 architectural decision records                                     |
+| [`technical-docs/contracts/`](technical-docs/contracts/)                                                                         | OpenAPI 3.1 + Kafka JSON-Schema contracts                             |
+| [`technical-docs/operations/deployment.md`](technical-docs/operations/deployment.md)                                             | Docker-Compose deployment model                                       |
+| [`technical-docs/operations/observability.md`](technical-docs/operations/observability.md)                                       | Metrics, logs, traces, dashboards                                     |
+| [`technical-docs/operations/runbooks.md`](technical-docs/operations/runbooks.md)                                                 | Per-service troubleshooting                                           |
+| [`technical-docs/delivery/implementation-plan.md`](technical-docs/delivery/implementation-plan.md)                               | Sprint-by-sprint progress tracker                                     |
+
+---
+
+## Contributing & security
+
+- Development workflow, code style, commit conventions: [`CONTRIBUTING.md`](CONTRIBUTING.md)
+- Vulnerability disclosure: [`SECURITY.md`](SECURITY.md)
+- Code ownership routing: [`.github/CODEOWNERS`](.github/CODEOWNERS)
+
+## License
+
+Apache License 2.0 — see [`LICENSE`](LICENSE).
