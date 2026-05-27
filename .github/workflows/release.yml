@@ -101,7 +101,7 @@ jobs:
             --type spdxjson \
             ${{ env.REGISTRY }}/${{ matrix.module }}@${{ steps.build.outputs.digest }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sarif-${{ matrix.module }}
           path: trivy-${{ matrix.module }}.sarif
