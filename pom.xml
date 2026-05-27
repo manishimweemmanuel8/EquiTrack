@@ -27,6 +27,7 @@
         <module>depreciation-engine</module>
         <module>asset-audit-service</module>
         <module>organization-service</module>
+        <module>media-service</module>
         <module>coverage-report</module>
     </modules>
 
