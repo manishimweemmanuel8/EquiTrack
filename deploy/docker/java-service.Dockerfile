@@ -39,7 +39,7 @@ RUN curl -fsSL -o /tmp/opentelemetry-javaagent.jar \
     https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v${OTEL_AGENT_VERSION}/opentelemetry-javaagent.jar
 
 # --- SBOM generation (SPDX JSON) via Syft ---
-FROM anchore/syft:v1.18.1 AS sbom
+FROM anchore/syft:v1.46.0 AS sbom
 COPY --from=build /workspace/app.jar /tmp/app.jar
 RUN ["/syft", "/tmp/app.jar", "-o", "spdx-json=/tmp/sbom.spdx.json"]
 
